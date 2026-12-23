@@ -1,0 +1,169 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, enviar, FORMAS_PAGO, horaCorta, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
+import { Aviso, Encabezado, Modal } from '../compartido/ui.tsx';
+
+type Retiro = { id: number; monto: number; motivo: string; creadoEn: string; por: string };
+type PorForma = { forma: FormaPago; cuentas: number; monto: number };
+type Abierta = {
+  id: number; abiertoEn: string; abiertoPor: string; fondo: number; cuentas: number;
+  totalRetiros: number; retiros: Retiro[]; otrasFormas: PorForma[];
+};
+type Turno = {
+  id: number; abiertoEn: string; cerradoEn: string; abiertoPor: string; cerradoPor: string; nota: string;
+  fondo: number; efectivoCobrado: number; totalRetiros: number; esperado: number; contado: number; diferencia: number;
+  totalCobrado: number; porForma: PorForma[]; retiros: Retiro[];
+};
+
+const aCentavos = (gs: string) => Math.round(Number(gs.replace(/\D/g, '') || 0) * 100);
+const soloNumeros = (v: string) => v.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
+const fechaHora = (iso: string) => `${new Date(iso).toLocaleDateString('es-PY')} ${horaCorta(iso)}`;
+
+export default function Caja() {
+  const conectado = useAvisos('/eventos', { caja: ['caja', 'turnos'], tickets: ['caja'] });
+  const { data, error } = useQuery({ queryKey: ['caja'], queryFn: () => api<{ abierto: Abierta | null }>('/caja') });
+  const turnos = useQuery({ queryKey: ['turnos'], queryFn: () => api<Turno[]>('/caja/turnos') });
+  const [resultado, setResultado] = useState<Turno | null>(null);
+  const [ver, setVer] = useState<Turno | null>(null);
+  const dinero = useDinero();
+  return (
+    <div className="movil">
+      <Encabezado titulo="Caja" conectado={conectado} />
+      <main>
+        <Aviso error={error ?? turnos.error} />
+        {resultado && <Arqueo t={resultado} />}
+        {data && !data.abierto && <Abrir listo={() => setResultado(null)} />}
+        {data?.abierto && <Abierta a={data.abierto} cerrada={setResultado} />}
+        {!!turnos.data?.length && (
+          <section>
+            <h2>Últimos cierres</h2>
+            {turnos.data.map((t) => (
+              <button key={t.id} className="tarjeta fila" onClick={() => setVer(t)}>
+                <span>{fechaHora(t.cerradoEn)}<br /><span className="tenue">Cobrado {dinero(t.totalCobrado)}</span></span>
+                <span className="llenar" />
+                <Diferencia d={t.diferencia} />
+              </button>
+            ))}
+          </section>
+        )}
+      </main>
+      {ver && <Modal titulo={`Cierre del ${fechaHora(ver.cerradoEn)}`} cerrar={() => setVer(null)}><Arqueo t={ver} /></Modal>}
+    </div>
+  );
+}
+
+function Diferencia({ d }: { d: number }) {
+  const dinero = useDinero();
+  if (d === 0) return <span className="chip atendido">Cuadra</span>;
+  return <span className={`chip ${d < 0 ? 'rojo' : 'pendiente'}`}>{d < 0 ? `Falta ${dinero(-d)}` : `Sobra ${dinero(d)}`}</span>;
+}
+
+function Abrir({ listo }: { listo: () => void }) {
+  const qc = useQueryClient();
+  const [fondo, setFondo] = useState('');
+  const abrir = useMutation({
+    mutationFn: () => enviar('/caja/abrir', { fondo: aCentavos(fondo) }),
+    onSuccess: () => { setFondo(''); listo(); },
+    onSettled: () => qc.invalidateQueries(),
+  });
+  return (
+    <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); abrir.mutate(); }}>
+      <h2>La caja está cerrada</h2>
+      <p className="tenue">Mientras la caja esté cerrada los mozos no pueden cobrar.</p>
+      <label>Fondo inicial en efectivo (Gs.)<input inputMode="numeric" required value={fondo} placeholder="0"
+        onChange={(e) => setFondo(soloNumeros(e.target.value))} /></label>
+      <Aviso error={abrir.error} />
+      <button className="grande" disabled={abrir.isPending || fondo === ''}>Abrir caja</button>
+    </form>
+  );
+}
+
+function Abierta({ a, cerrada }: { a: Abierta; cerrada: (t: Turno) => void }) {
+  const dinero = useDinero();
+  const qc = useQueryClient();
+  const [monto, setMonto] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [contado, setContado] = useState('');
+  const [nota, setNota] = useState('');
+  const [confirmar, setConfirmar] = useState(false);
+  const retiro = useMutation({
+    mutationFn: () => enviar('/caja/retiros', { monto: aCentavos(monto), motivo }),
+    onSuccess: () => { setMonto(''); setMotivo(''); },
+    onSettled: () => qc.invalidateQueries(),
+  });
+  const cerrar = useMutation({
+    mutationFn: () => enviar<Turno>('/caja/cerrar', { contado: aCentavos(contado), nota }),
+    onSuccess: (t) => { cerrada(t); setContado(''); setNota(''); setConfirmar(false); },
+    onSettled: () => qc.invalidateQueries(),
+  });
+  return (
+    <>
+      <section className="tarjeta">
+        <header><h2>Caja abierta</h2><span className="chip atendido">Abierta</span></header>
+        <p className="tenue">Desde {fechaHora(a.abiertoEn)} · abrió {a.abiertoPor}</p>
+        <div className="datos">
+          <div className="dato"><span className="tenue">Fondo inicial</span><b>{dinero(a.fondo)}</b></div>
+          <div className="dato"><span className="tenue">Cuentas cobradas</span><b>{a.cuentas}</b></div>
+          <div className="dato"><span className="tenue">Retiros</span><b>{dinero(a.totalRetiros)}</b></div>
+        </div>
+        {a.otrasFormas.length > 0 && (
+          <>
+            <b>Cobrado sin efectivo</b>
+            {a.otrasFormas.map((f) => <div className="linea" key={f.forma}><span>{FORMAS_PAGO[f.forma]}</span><span>{dinero(f.monto)}</span></div>)}
+          </>
+        )}
+        <p className="tenue">El efectivo se muestra al cerrar, después de contarlo.</p>
+      </section>
+
+      <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); retiro.mutate(); }}>
+        <b>Retiro de efectivo</b>
+        {a.retiros.map((r) => (
+          <div className="linea" key={r.id}><span>{horaCorta(r.creadoEn)} · {r.motivo} <span className="tenue">({r.por})</span></span><span>{dinero(r.monto)}</span></div>
+        ))}
+        <label>Monto (Gs.)<input inputMode="numeric" required value={monto} onChange={(e) => setMonto(soloNumeros(e.target.value))} /></label>
+        <label>Motivo (obligatorio)<input required minLength={3} maxLength={300} value={motivo} placeholder="Ej.: pago de hielo al proveedor"
+          onChange={(e) => setMotivo(e.target.value)} /></label>
+        <Aviso error={retiro.error} />
+        <button className="suave" disabled={retiro.isPending || !aCentavos(monto)}>Registrar retiro</button>
+      </form>
+
+      <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); if (confirmar) cerrar.mutate(); else setConfirmar(true); }}>
+        <b>Cerrar caja</b>
+        <p className="tenue">Contá todo el efectivo de la caja (incluido el fondo) y anotá el total.</p>
+        <label>Efectivo contado (Gs.)<input inputMode="numeric" required value={contado}
+          onChange={(e) => { setContado(soloNumeros(e.target.value)); setConfirmar(false); }} /></label>
+        <label>Nota (opcional)<input maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
+        <Aviso error={cerrar.error} />
+        <button className={confirmar ? 'grande peligro' : 'grande'} disabled={cerrar.isPending || contado === ''}>
+          {confirmar ? `Confirmar cierre con ${dinero(aCentavos(contado))}` : 'Cerrar caja'}
+        </button>
+      </form>
+    </>
+  );
+}
+
+/** Resultado de un cierre: lo esperado, lo contado y la diferencia, con el detalle. */
+function Arqueo({ t }: { t: Turno }) {
+  const dinero = useDinero();
+  return (
+    <section className="tarjeta">
+      <header><h2>Arqueo</h2><Diferencia d={t.diferencia} /></header>
+      <p className="tenue">{fechaHora(t.abiertoEn)} a {fechaHora(t.cerradoEn)} · abrió {t.abiertoPor}, cerró {t.cerradoPor}</p>
+      <div className="linea"><span>Fondo inicial</span><span>{dinero(t.fondo)}</span></div>
+      <div className="linea"><span>+ Cobrado en efectivo</span><span>{dinero(t.efectivoCobrado)}</span></div>
+      <div className="linea"><span>− Retiros</span><span>{dinero(t.totalRetiros)}</span></div>
+      <div className="linea"><b>Debía haber</b><b>{dinero(t.esperado)}</b></div>
+      <div className="linea"><b>Contado</b><b>{dinero(t.contado)}</b></div>
+      <div className="linea"><b>Diferencia</b><b className={t.diferencia < 0 ? 'rojo-texto' : ''}>{dinero(t.diferencia)}</b></div>
+      {t.nota && <p className="tenue">Nota: {t.nota}</p>}
+      <h3>Cobrado en el turno: {dinero(t.totalCobrado)}</h3>
+      {t.porForma.map((f) => (
+        <div className="linea" key={f.forma}><span>{FORMAS_PAGO[f.forma]} <span className="tenue">({f.cuentas} cuenta{f.cuentas === 1 ? '' : 's'})</span></span><span>{dinero(f.monto)}</span></div>
+      ))}
+      {t.retiros.length > 0 && <h3>Retiros</h3>}
+      {t.retiros.map((r) => (
+        <div className="linea" key={r.id}><span>{horaCorta(r.creadoEn)} · {r.motivo} <span className="tenue">({r.por})</span></span><span>{dinero(r.monto)}</span></div>
+      ))}
+    </section>
+  );
+}

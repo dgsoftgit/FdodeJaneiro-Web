@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+# Fotos copiadas al compilar (el original esta en "productos img/")
+web/public/productos-img/
+# Datos del bar: se suben solo cuando se pide, igual que en el sistema local
+datos/
+respaldos/
+~$*
+*.log

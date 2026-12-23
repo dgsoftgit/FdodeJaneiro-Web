@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fdodejaneiro-bar",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // La web y las fotos salen de dist; /api/* lo atiende el Worker, que se lo pasa al Durable Object del bar.
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "BAR", "class_name": "BarDO" }] },
+  // Plan gratis: solo Durable Objects con SQLite.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BarDO"] }],
+  "vars": { "PUBLIC_URL": "https://fdodejaneiro-bar.dgsoftpy.workers.dev" },
+  "observability": { "enabled": true }
+  // Secreto (wrangler secret put): ADMIN_CLAVE_INICIAL (solo se usa la primera vez, para crear el admin).
+}
