@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, enviar, FORMAS_PAGO, horaCorta, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
-import { Aviso, Encabezado, Modal } from '../compartido/ui.tsx';
+import { Atencion, useCuentas, useTickets, type Cobrando, type Vista } from '../compartido/Atencion.tsx';
+import { Aviso, Encabezado, Modal, useYo } from '../compartido/ui.tsx';
 
 type Retiro = { id: number; monto: number; motivo: string; creadoEn: string; por: string };
 type PorForma = { forma: FormaPago; cuentas: number; monto: number };
@@ -19,17 +20,56 @@ const aCentavos = (gs: string) => Math.round(Number(gs.replace(/\D/g, '') || 0) 
 const soloNumeros = (v: string) => v.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
 const fechaHora = (iso: string) => `${new Date(iso).toLocaleDateString('es-PY')} ${horaCorta(iso)}`;
 
+/** El cajero atiende y cobra los Postos ademas de manejar la caja; el admin solo ve la caja. */
 export default function Caja() {
-  const conectado = useAvisos({ caja: ['caja', 'turnos'], tickets: ['caja'] });
+  const conectado = useAvisos({ caja: ['caja', 'turnos'], tickets: ['caja', 'tickets', 'cuentas', 'cuenta'], config: ['config'] });
+  const esCajero = useYo().data?.usuario?.rol === 'cajero';
+  return (
+    <div className="movil">
+      <Encabezado titulo="Caja" conectado={conectado} />
+      {esCajero ? <CajaYPostos /> : <main><Turnos /></main>}
+    </div>
+  );
+}
+
+function CajaYPostos() {
+  const tickets = useTickets();
+  const cuentas = useCuentas();
+  const caja = useQuery({ queryKey: ['caja'], queryFn: () => api<{ abierto: Abierta | null }>('/caja') });
+  const [elegida, setVista] = useState<Vista | 'caja' | null>(null);
+  const [cobro, setCobro] = useState<Cobrando | null>(null);
+  // Con la caja cerrada no se puede cobrar: se empieza por abrirla.
+  const vista = elegida ?? (caja.data && !caja.data.abierto ? 'caja' : 'pendientes');
+  const boton = (v: Vista | 'caja', texto: string) =>
+    <button className={vista === v ? '' : 'suave'} onClick={() => setVista(v)}>{texto}</button>;
+  return (
+    <>
+      <main>
+        {vista === 'caja' ? <Turnos /> : (
+          <>
+            {caja.data && !caja.data.abierto && <p className="aviso">La caja está cerrada: abrila en «Caja» para poder cobrar.</p>}
+            <Atencion vista={vista} esMozo={false} cobro={cobro} setCobro={setCobro} />
+          </>
+        )}
+      </main>
+      <nav className="pie">
+        {boton('pendientes', `Pendientes (${tickets.data?.length ?? 0})`)}
+        {boton('cuentas', `Cuentas (${cuentas.data?.length ?? 0})`)}
+        {boton('caja', 'Caja')}
+      </nav>
+    </>
+  );
+}
+
+/** Abrir y cerrar la caja, retiros y ultimos cierres. */
+function Turnos() {
   const { data, error } = useQuery({ queryKey: ['caja'], queryFn: () => api<{ abierto: Abierta | null }>('/caja') });
   const turnos = useQuery({ queryKey: ['turnos'], queryFn: () => api<Turno[]>('/caja/turnos') });
   const [resultado, setResultado] = useState<Turno | null>(null);
   const [ver, setVer] = useState<Turno | null>(null);
   const dinero = useDinero();
   return (
-    <div className="movil">
-      <Encabezado titulo="Caja" conectado={conectado} />
-      <main>
+    <>
         <Aviso error={error ?? turnos.error} />
         {resultado && <Arqueo t={resultado} />}
         {data && !data.abierto && <Abrir listo={() => setResultado(null)} />}
@@ -46,9 +86,8 @@ export default function Caja() {
             ))}
           </section>
         )}
-      </main>
       {ver && <Modal titulo={`Cierre del ${fechaHora(ver.cerradoEn)}`} cerrar={() => setVer(null)}><Arqueo t={ver} /></Modal>}
-    </div>
+    </>
   );
 }
 
@@ -69,7 +108,7 @@ function Abrir({ listo }: { listo: () => void }) {
   return (
     <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); abrir.mutate(); }}>
       <h2>La caja está cerrada</h2>
-      <p className="tenue">Mientras la caja esté cerrada los mozos no pueden cobrar.</p>
+      <p className="tenue">Mientras la caja esté cerrada nadie puede cobrar.</p>
       <label>Fondo inicial en efectivo (Gs.)<input inputMode="numeric" required value={fondo} placeholder="0"
         onChange={(e) => setFondo(soloNumeros(e.target.value))} /></label>
       <Aviso error={abrir.error} />

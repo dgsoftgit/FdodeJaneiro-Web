@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { turnosCaja } from '../src/worker/db/schema.ts';
+import { pagos, turnosCaja } from '../src/worker/db/schema.ts';
 import { enBar, limpiar, pedir, personal, mesa } from './ayuda.ts';
 
 beforeEach(async () => {
@@ -70,5 +70,26 @@ test('permisos: el mozo no abre ni cierra la caja; la barra no ve nada', async (
   expect((await mozo.post('/api/caja/abrir', { fondo: 0 })).estado).toBe(403);
   expect((await mozo.post('/api/caja/cerrar', { contado: 0 })).estado).toBe(403);
   expect((await (await personal('barra')).get('/api/caja')).estado).toBe(403);
-  expect((await (await personal('cajero')).post('/api/pedidos/1/atender')).estado).toBe(403);
+});
+
+test('el cajero atiende y cobra Postos: "Atendido", "Cobrado" y "Atendido y Cobrado", a su nombre', async () => {
+  const cajero = await personal('cajero');
+  await cajero.post('/api/caja/abrir', { fondo: 0 });
+  const m = await mesa(1);
+  const a = (await pedir(m, 2, 1)).cuerpo.id;
+  expect((await cajero.get('/api/tickets')).cuerpo).toMatchObject([{ id: a, posto: 1 }]);
+  expect((await cajero.post(`/api/pedidos/${a}/atender`)).estado).toBe(200);
+  const cuenta = (await cajero.get('/api/cuentas')).cuerpo[0];
+  expect(cuenta).toMatchObject({ posto: 1, total: 2500, pendientes: 0 });
+  expect((await cajero.get('/api/postos/1/cuenta')).cuerpo.cuenta.pedidos[0].atendidoPor).toBe('cajero');
+  expect((await cajero.post(`/api/cuentas/${cuenta.id}/cobrar`, { totalEsperado: 2500, pagos: [{ forma: 'efectivo', monto: 2500 }] })).estado).toBe(200);
+  const b = (await pedir(m, 1, 1)).cuerpo.id;
+  expect((await cajero.post(`/api/pedidos/${b}/cobrar`, { totalEsperado: 1000, pagos: [{ forma: 'debito', monto: 1000 }] })).estado).toBe(200);
+  expect((await cajero.get('/api/cuentas')).cuerpo).toEqual([]);
+  expect((await enBar((db) => db.select().from(pagos).all())).map((p) => p.usuarioId)).toEqual([5, 5]);
+  expect((await cajero.post('/api/caja/cerrar', { contado: 2500 })).cuerpo).toMatchObject({ totalCobrado: 3500, diferencia: 0 });
+  // Lo demas sigue siendo del mozo o del encargado.
+  for (const [ruta, d] of [['postos/1/pedidos', {}], ['postos/1/mover', { destino: 2 }], [`pedidos/${b}/anular`, {}], [`pedidos/${b}/cancelar`, {}]] as const) {
+    expect((await cajero.post(`/api/${ruta}`, d)).estado, ruta).toBe(403);
+  }
 });

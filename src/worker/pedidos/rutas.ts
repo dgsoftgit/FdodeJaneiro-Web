@@ -74,20 +74,20 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     return c.json({ id: r.id });
   });
 
-  // ---- Barra, cocina y mozo
+  // ---- Barra, cocina, mozo y cajero (que tambien entrega y cobra)
   app.get('/api/tickets', (c) => {
-    exigirRol(db, c, 'barra', 'cocina', 'mozo', 'admin', 'gerencia');
+    exigirRol(db, c, 'barra', 'cocina', 'mozo', 'cajero', 'admin', 'gerencia');
     const { sector } = z.object({ sector: z.enum(['barra', 'cocina']).optional() }).parse(c.req.query());
     return c.json(cache.obtener(`tickets:${sector ?? ''}`, () => ticketsPendientes(db, sector, cache.items)));
   });
 
   app.get('/api/cuentas', (c) => {
-    exigirRol(db, c, 'mozo', 'admin');
+    exigirRol(db, c, 'mozo', 'cajero', 'admin');
     return c.json(cache.obtener('cuentas', () => cuentasAbiertas(db)));
   });
 
   app.get('/api/postos/:numero/cuenta', (c) => {
-    exigirRol(db, c, 'mozo', 'admin');
+    exigirRol(db, c, 'mozo', 'cajero', 'admin');
     const numero = numeroDe(c.req.param('numero'));
     return c.json({ posto: numero, cuenta: cuentaAbierta(db, buscarPosto(numero).id) });
   });
@@ -103,7 +103,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
   });
 
   app.post('/api/pedidos/:id/atender', (c) => {
-    const u = exigirRol(db, c, 'mozo');
+    const u = exigirRol(db, c, 'mozo', 'cajero');
     const r = atender(db, idDe(c.req.param('id')), u.id);
     if (!r.repetido) avisos.emitir('tickets');
     return c.json({ repetido: r.repetido });
@@ -111,7 +111,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
 
   app.post('/api/pedidos/:id/cobrar', async (c) => {
     const datos = await cuerpo(c);
-    const u = exigirRol(db, c, 'mozo');
+    const u = exigirRol(db, c, 'mozo', 'cajero');
     const id = idDe(c.req.param('id'));
     const { totalEsperado, pagos } = esquemaCobro.parse(datos);
     const p = db.select({ cuentaId: pedidos.cuentaId }).from(pedidos).where(eq(pedidos.id, id)).get();
@@ -123,7 +123,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
 
   app.post('/api/cuentas/:id/cobrar', async (c) => {
     const datos = await cuerpo(c);
-    const u = exigirRol(db, c, 'mozo');
+    const u = exigirRol(db, c, 'mozo', 'cajero');
     const x = esquemaCobro.parse(datos);
     const r = cobrar(db, idDe(c.req.param('id')), u.id, x.totalEsperado, x.pagos);
     if (!r.repetido) avisos.emitir('tickets');
