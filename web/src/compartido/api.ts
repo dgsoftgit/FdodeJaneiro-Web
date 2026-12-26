@@ -117,9 +117,9 @@ export function useAhora(cadaMs = 1000) {
   return t;
 }
 
-export type Config = { nombreBar: string; moneda: string; minutosAmarillo: number; minutosRojo: number; horaJornada: number };
+export type Config = { nombreBar: string; moneda: string; minutosAmarillo: number; minutosRojo: number; horaJornada: number; controlStock: boolean };
 export const useConfig = () => useQuery({ queryKey: ['config'], queryFn: () => api<Config>('/config'), staleTime: Infinity }).data
-  ?? { nombreBar: 'FdodeJaneiro', moneda: 'Gs.', minutosAmarillo: 5, minutosRojo: 10, horaJornada: 6 };
+  ?? { nombreBar: 'FdodeJaneiro', moneda: 'Gs.', minutosAmarillo: 5, minutosRojo: 10, horaJornada: 6, controlStock: false };
 
 export function useDinero() {
   const { moneda } = useConfig();
@@ -159,9 +159,13 @@ export type Usuario = { id: number; usuario: string; nombre: string; rol: 'admin
 
 /** Mesas: Postos 1 a 200. Al cambiarlo, cambiar tambien `MESAS` en src/worker/db/seed.ts. */
 export const MESAS = 200;
-/** 501 en adelante, Postos de mostrador (ventas en la barra, sin mesa). */
+/** 501 a 505, Postos de mostrador (ventas en la barra, sin mesa). */
 export const PRIMER_MOSTRADOR = 501;
-export const nombrePosto = (n: number) => (n >= PRIMER_MOSTRADOR ? `Mostrador ${n - PRIMER_MOSTRADOR + 1}` : `Posto ${n}`);
+export const MOSTRADORES = [501, 502, 503, 504, 505];
+/** Postos con nombre propio. Para agregar otro, sumarlo tambien a `NUMEROS_POSTOS` en src/worker/db/seed.ts (hasta el 520). */
+const ESPECIALES: Record<number, string> = { 506: 'Mateo', 507: 'Grupo', 508: 'Invitado Especial' };
+export const POSTOS_ESPECIALES = Object.keys(ESPECIALES).map(Number);
+export const nombrePosto = (n: number) => ESPECIALES[n] ?? (n >= PRIMER_MOSTRADOR ? `Mostrador ${n - PRIMER_MOSTRADOR + 1}` : `Posto ${n}`);
 
 export type FormaPago = 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'qr';
 export const FORMAS_PAGO: Record<FormaPago, string> = {

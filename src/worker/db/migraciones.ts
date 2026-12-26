@@ -63,5 +63,18 @@ export const MIGRACIONES: { nombre: string; pasos: string[] }[] = [
       "CREATE TABLE `mozo_postos` (\n\t`usuario_id` integer NOT NULL,\n\t`posto_id` integer NOT NULL,\n\t`puntos` real NOT NULL,\n\t`ultimo` integer NOT NULL,\n\tPRIMARY KEY(`usuario_id`, `posto_id`),\n\tFOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`posto_id`) REFERENCES `postos`(`id`) ON UPDATE no action ON DELETE no action\n);",
       "-- Arranca con lo ya trabajado: los pedidos que cada mozo entrego en las mesas.\nINSERT INTO `mozo_postos` (`usuario_id`, `posto_id`, `puntos`, `ultimo`)\nSELECT p.`atendido_por`, c.`posto_id`, count(*), max(p.`atendido_en`)\nFROM `pedidos` p JOIN `cuentas` c ON c.`id` = p.`cuenta_id`\nWHERE p.`atendido_por` IS NOT NULL AND p.`atendido_en` IS NOT NULL\nGROUP BY p.`atendido_por`, c.`posto_id`;"
     ]
+  },
+  {
+    "nombre": "0003_stock_sin_limite",
+    "pasos": [
+      "ALTER TABLE `configuracion` ADD `control_stock` integer DEFAULT false NOT NULL;",
+      "-- Se rehace `insumos` sin la regla de \"no negativo\". El objeto no deja apagar las claves foraneas: se posponen hasta\n-- el final de la transaccion, y por eso las filas se vuelven a insertar en la tabla nueva (renombrarla no alcanza).\nPRAGMA defer_foreign_keys = ON;",
+      "CREATE TABLE `insumos_copia` AS SELECT * FROM `insumos`;",
+      "DROP TABLE `insumos`;",
+      "CREATE TABLE `insumos` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`nombre` text NOT NULL,\n\t`unidad` text NOT NULL,\n\t`cantidad` integer DEFAULT 0 NOT NULL,\n\t`minimo` integer DEFAULT 0 NOT NULL\n);",
+      "INSERT INTO `insumos` (`id`, `nombre`, `unidad`, `cantidad`, `minimo`) SELECT `id`, `nombre`, `unidad`, `cantidad`, `minimo` FROM `insumos_copia`;",
+      "DROP TABLE `insumos_copia`;",
+      "CREATE UNIQUE INDEX `insumos_nombre_unique` ON `insumos` (`nombre`);"
+    ]
   }
 ];

@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, Route, Routes } from 'react-router';
-import { api, enviar, horaCorta, nombrePosto, PRIMER_MOSTRADOR, useAvisos, useDinero, type Config, type Cuenta, type Pedido, type Usuario } from '../compartido/api.ts';
+import { api, enviar, horaCorta, MOSTRADORES, nombrePosto, POSTOS_ESPECIALES, useAvisos, useDinero, type Config, type Cuenta, type Pedido, type Usuario } from '../compartido/api.ts';
 import { Anular, Aviso, DetallePedido, MoverCuenta, Encabezado, Modal } from '../compartido/ui.tsx';
 import Facturacion from './Facturacion.tsx';
 
@@ -74,7 +74,8 @@ function Mapa() {
           return (
             <button key={p.id} className={`posto ${c ? (c.pendientes ? 'pendiente' : 'abierta') : ''} ${p.activo ? '' : 'inactivo'}`} onClick={() => setVer(p)}
               aria-label={`${nombrePosto(p.numero)}${c ? `, ${c.pendientes} pendientes, ${dinero(c.total)}` : ''}${p.activo ? '' : ', desactivado'}`}>
-              <b>{p.numero >= PRIMER_MOSTRADOR ? `M${p.numero - PRIMER_MOSTRADOR + 1}` : p.numero}</b>{c && <small>{dinero(c.total)}</small>}
+              {POSTOS_ESPECIALES.includes(p.numero) ? <small><b>{nombrePosto(p.numero)}</b></small>
+                : <b>{MOSTRADORES.includes(p.numero) ? `M${MOSTRADORES.indexOf(p.numero) + 1}` : p.numero}</b>}{c && <small>{dinero(c.total)}</small>}
             </button>
           );
         })}
@@ -145,7 +146,7 @@ function Carta() {
           {data.productos.filter((p) => p.categoriaId === c.id).map((p) => (
             <button key={p.id} className="tarjeta fila" onClick={() => setProd(p)}>
               {p.imagen && <img className="mini" src={p.imagen} alt="" loading="lazy" />}
-              <b>{p.nombre}</b>{!p.activo && <span className="chip">Fuera de carta</span>}{p.agotado && <span className="chip rojo">Agotado</span>}
+              <b>{p.nombre}</b>{!p.activo && <span className="chip">Fuera de carta</span>}{p.agotado && <span className="chip rojo">Sin stock</span>}
               <span className="llenar" />{dinero(p.precioCentavos)}
             </button>
           ))}
@@ -337,19 +338,22 @@ function Usuarios() {
 function Configuracion() {
   const { data, error } = useQuery({ queryKey: ['config'], queryFn: () => api<Config>('/config') });
   if (!data) return <Aviso error={error} />;
-  const n = (nombre: keyof Config, etiqueta: string, min: number, max: number) =>
+  const n = (nombre: Exclude<keyof Config, 'controlStock'>, etiqueta: string, min: number, max: number) =>
     <label>{etiqueta}<input name={nombre} type="number" min={min} max={max} required defaultValue={data[nombre]} /></label>;
   return (
     <section>
       <Formulario guardar={(f) => enviar('/admin/config', {
         nombreBar: texto(f, 'nombreBar'), moneda: texto(f, 'moneda'), minutosAmarillo: Number(f.get('minutosAmarillo')),
         minutosRojo: Number(f.get('minutosRojo')), horaJornada: Number(f.get('horaJornada')),
+        controlStock: f.get('controlStock') === 'on',
       }, 'PUT')}>
         <label>Nombre del bar<input name="nombreBar" required maxLength={80} defaultValue={data.nombreBar} /></label>
         <label>Símbolo de moneda<input name="moneda" required maxLength={5} defaultValue={data.moneda} /></label>
         {n('minutosAmarillo', 'Amarillo desde (minutos)', 1, 240)}
         {n('minutosRojo', 'Rojo después de (minutos)', 1, 480)}
         {n('horaJornada', 'Hora en que empieza la jornada (0 a 23)', 0, 23)}
+        <label><input name="controlStock" type="checkbox" defaultChecked={data.controlStock} /> No aceptar pedidos sin stock</label>
+        <p className="tenue">Si está apagado, los pedidos se registran igual y el stock puede quedar en negativo.</p>
       </Formulario>
       <h3>Respaldo</h3>
       <p className="tenue">Descarga todos los datos del bar (carta, stock, usuarios, pedidos, cobros y caja) en un archivo. Guardalo en un lugar seguro.</p>

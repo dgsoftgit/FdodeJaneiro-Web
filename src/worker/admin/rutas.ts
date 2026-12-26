@@ -36,7 +36,7 @@ const clave = z.string().min(8, 'La contraseña necesita al menos 8 caracteres.'
 const rol = z.enum(['admin', 'gerencia', 'mozo', 'barra', 'cocina', 'cajero']);
 const esquemaConfig = z.object({
   nombreBar: nombre, moneda: z.string().trim().min(1).max(5), minutosAmarillo: z.int().min(1).max(240),
-  minutosRojo: z.int().min(1).max(480), horaJornada: z.int().min(0).max(23),
+  minutosRojo: z.int().min(1).max(480), horaJornada: z.int().min(0).max(23), controlStock: z.boolean().optional(),
 }).refine((c) => c.minutosRojo > c.minutosAmarillo, { message: 'El rojo tiene que ser mayor que el amarillo.' });
 
 const noExiste = () => new ErrorNegocio(404, 'no_existe', 'Ya no existe.');
@@ -155,7 +155,7 @@ export function rutasAdmin(app: App, { db, avisos, env, imagenes }: Bar & { imag
       const i = tx.select().from(insumos).where(eq(insumos.id, id)).get();
       if (!i) throw noExiste();
       if (m.tipo === 'merma' && m.cantidad > i.cantidad) {
-        throw new ErrorNegocio(409, 'sin_stock', `Solo hay ${i.cantidad} ${i.unidad}.`);
+        throw new ErrorNegocio(409, 'sin_stock', `Solo hay ${Math.max(0, i.cantidad)} ${i.unidad}.`);
       }
       const delta = m.tipo === 'ingreso' ? mil(m.cantidad) : m.tipo === 'merma' ? -mil(m.cantidad) : mil(m.cantidad) - mil(i.cantidad);
       return moverStock(tx, [{ insumoId: id, delta }], { tipo: m.tipo, nota: m.nota, usuarioId: u.id });

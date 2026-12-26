@@ -61,7 +61,7 @@ test('arranca con lo ya trabajado: la migracion aprende de los pedidos entregado
   await enBar((db, bar) => {
     db.delete(mozoPostos).run();
     db.update(pedidos).set({ cargadoPor: null }).run(); // como los viejos, hechos por QR
-    bar.sqlCrudo.exec(MIGRACIONES.at(-1)!.pasos.find((s) => /INSERT INTO `mozo_postos`/.test(s))!);
+    bar.sqlCrudo.exec(MIGRACIONES.find((x) => x.nombre === '0002_mis_postos')!.pasos.find((s) => /INSERT INTO `mozo_postos`/.test(s))!);
   });
   expect((await m.get('/api/mozo/postos')).cuerpo).toEqual([2]);
 });

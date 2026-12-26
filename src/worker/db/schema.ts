@@ -41,7 +41,7 @@ export const intentos = sqliteTable('intentos', {
 
 export const postos = sqliteTable('postos', {
   id: id(),
-  /** 1 a 200: mesas. 201 a 500: dadas de baja. 501 a 520: Postos de mostrador (ventas en la barra, sin mesa). */
+  /** 1 a 200: mesas. 201 a 500: dadas de baja. 501 a 505: mostrador (ventas en la barra, sin mesa). 506 a 508: especiales, con nombre. */
   numero: integer().notNull().unique(),
   /** Sin uso desde que se dio de baja el pedido por QR; se conserva para no rehacer la tabla. */
   token: text().notNull().unique(),
@@ -210,9 +210,10 @@ export const insumos = sqliteTable('insumos', {
   id: id(),
   nombre: text().notNull().unique(),
   unidad: text().notNull(),
+  /** Puede ser negativo: lo vendido de mas mientras `configuracion.controlStock` esta apagado. */
   cantidad: milesimas().notNull().default(0),
   minimo: milesimas().notNull().default(0),
-}, (t) => [check('insumos_no_negativo', sql`${t.cantidad} >= 0`)]);
+});
 
 export const recetas = sqliteTable('recetas', {
   productoId: integer('producto_id').notNull().references(() => productos.id),
@@ -245,6 +246,8 @@ export const configuracion = sqliteTable('configuracion', {
   horaJornada: integer('hora_jornada').notNull().default(6),
   /** Diferencia con UTC en horas (Paraguay: -3 todo el año). */
   husoHorario: integer('huso_horario').notNull().default(-3),
+  /** Prendido: no se aceptan pedidos sin stock. Apagado: se registran igual y el stock puede quedar negativo. */
+  controlStock: integer('control_stock', { mode: 'boolean' }).notNull().default(false),
 }, (t) => [check('configuracion_unica', sql`${t.id} = 1`)]);
 
 /**

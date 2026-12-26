@@ -5,9 +5,9 @@ import { configuracion, datosFiscales, postos, usuarios } from './schema.ts';
 
 /** Mesas: Postos 1 a 200. Al cambiarlo, cambiar tambien `MESAS` en web/src/compartido/api.ts. */
 export const MESAS = 200;
-/** 501 a 505: mostrador (ventas en la barra, sin mesa). */
+/** 501 a 505: mostrador (ventas en la barra, sin mesa). 506 a 508: especiales; sus nombres estan en web/src/compartido/api.ts. */
 export const PRIMER_MOSTRADOR = 501;
-export const NUMEROS_POSTOS = [...Array.from({ length: MESAS }, (_, i) => i + 1), ...Array.from({ length: 5 }, (_, i) => PRIMER_MOSTRADOR + i)];
+export const NUMEROS_POSTOS = [...Array.from({ length: MESAS }, (_, i) => i + 1), ...Array.from({ length: 8 }, (_, i) => PRIMER_MOSTRADOR + i)];
 
 /**
  * Lo minimo para arrancar. Se puede repetir: solo agrega lo que falta y no cambia lo existente.

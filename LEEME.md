@@ -26,10 +26,13 @@ Dirección: https://fdodejaneiro-bar.dgsoftpy.workers.dev
 | `SIM_CLAVE=... npm run simular -- --mesas 200 --mozos 8 --segundos 100` | Simular una noche contra `wrangler dev` y medir el consumo |
 
 ## Postos
-Mesas 1 a 200 y mostradores 501 a 505. La cantidad de mesas está en `MESAS` (`src/worker/db/seed.ts` y `web/src/compartido/api.ts`).
+Mesas 1 a 200, mostradores 501 a 505 y especiales 506 a 508 (Mateo, Grupo e Invitado Especial; los nombres están en `web/src/compartido/api.ts`). La cantidad de mesas está en `MESAS` (`src/worker/db/seed.ts` y `web/src/compartido/api.ts`).
 El pedido por QR se dio de baja: los pedidos los carga el mozo. Las mesas 201 a 500 quedaron desactivadas, con su historial.
 
 **Mis Postos**: el sistema aprende qué mesas atiende cada mozo (al cargar, entregar o cobrar) y le muestra hasta 12 botones para cargar el pedido directo. Lo aprendido pierde la mitad de su peso cada 12 horas (`src/worker/pedidos/zonas.ts`).
+
+## Stock
+Hoy no limita los pedidos: se registran igual y el stock puede quedar negativo. Se cambia en Admin, Configuración ("No aceptar pedidos sin stock").
 
 ## Fotos de la carta
 Se ponen en `productos img/` con el nombre exacto del producto y se publica (`npm run deploy`).

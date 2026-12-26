@@ -7,7 +7,7 @@ import type { Base } from '../db/conexion.ts';
 import { categorias, configuracion, pedidos, postos, productos } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
 import type { Imagenes } from '../carta/imagenes.ts';
-import { agotados } from '../stock/stock.ts';
+import { agotados, controlaStock } from '../stock/stock.ts';
 import { anular, atender, cancelar, crearPedido, esquemaPedido, ticketsPendientes } from './pedidos.ts';
 import { misPostos } from './zonas.ts';
 
@@ -28,7 +28,8 @@ const esquemaCobro = z.object({
 export function carta(db: Base, imagenes: Imagenes) {
   const cats = db.select().from(categorias).orderBy(asc(categorias.orden), asc(categorias.id)).all();
   const prods = db.select().from(productos).where(eq(productos.activo, true)).orderBy(asc(productos.nombre)).all();
-  const sin = agotados(db);
+  // Sin control de stock se puede pedir todo: nada figura agotado.
+  const sin = controlaStock(db) ? agotados(db) : new Set<number>();
   const foto = imagenes.porNombre();
   return cats.map((c) => ({
     id: c.id, nombre: c.nombre,

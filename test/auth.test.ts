@@ -14,7 +14,14 @@ test('seed repetible: no duplica Postos; el admin inicial se crea una sola vez',
   const antes = await enBar((db) => db.select().from(postos).orderBy(postos.id).all());
   await enBar((db) => sembrar(db));
   expect(await enBar((db) => db.select().from(postos).orderBy(postos.id).all())).toEqual(antes);
-  expect(antes.length).toBe(205); // 200 mesas + 5 de mostrador
+  expect(antes.length).toBe(208); // 200 mesas + 5 de mostrador + 3 especiales
+  // Los especiales (Mateo, Grupo, Invitado Especial) aceptan pedidos.
+  await enBar((db) => sembrar(db));
+  const m = await personal('mozo');
+  for (const n of [506, 507, 508]) {
+    expect((await m.post(`/api/postos/${n}/pedidos`, { clave: crypto.randomUUID(), items: [{ productoId: 1, cantidad: 1 }] })).estado).toBe(200);
+  }
+  await enBar((db, bar) => { for (const t of ['movimientos_stock', 'pedido_items', 'pedidos', 'cuentas', 'mozo_postos']) bar.sqlCrudo.exec(`delete from ${t}`); });
 
   // Ya hay usuarios: no crea otro admin.
   expect(await enBar((db) => crearAdminInicial(db, 'clave-nueva-123'))).toBe(false);

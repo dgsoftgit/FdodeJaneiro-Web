@@ -1,6 +1,6 @@
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { BaseOTx, Tx } from '../db/conexion.ts';
-import { insumos, movimientosStock, pedidoItems, recetas } from '../db/schema.ts';
+import { configuracion, insumos, movimientosStock, pedidoItems, recetas } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
 import { enLotes, filasPorLote } from '../db/lotes.ts';
 
@@ -34,7 +34,10 @@ function mover(tx: Tx, filas: { insumoId: number; delta: number }[], mov: Omit<t
   return cambioDisponibilidad(tx, antes, despues);
 }
 
-/** Descuenta lo que usa el pedido ya guardado. Devuelve si cambio la disponibilidad de la carta. */
+/** ¿El bar rechaza los pedidos sin stock? (Admin, Configuracion) */
+export const controlaStock = (db: BaseOTx) => db.select({ v: configuracion.controlStock }).from(configuracion).get()?.v ?? false;
+
+/** Descuenta lo que usa el pedido ya guardado; sin control de stock puede quedar negativo. Devuelve si cambio la disponibilidad de la carta. */
 export function descontar(tx: Tx, pedidoId: number) {
   const items = tx.select({ productoId: pedidoItems.productoId, nombre: pedidoItems.nombre, cantidad: pedidoItems.cantidad })
     .from(pedidoItems).where(eq(pedidoItems.pedidoId, pedidoId)).all();
@@ -46,8 +49,8 @@ export function descontar(tx: Tx, pedidoId: number) {
       necesidad.set(r.insumoId, (necesidad.get(r.insumoId) ?? 0) + mil(r.cantidad) * i.cantidad);
     }
   }
-  const hay = cantidades(tx, [...necesidad.keys()]);
-  const cortos = new Set([...necesidad].filter(([id, n]) => hay.get(id)! < n).map(([id]) => id));
+  const hay = controlaStock(tx) ? cantidades(tx, [...necesidad.keys()]) : null;
+  const cortos = new Set(hay ? [...necesidad].filter(([id, n]) => hay.get(id)! < n).map(([id]) => id) : []);
   if (cortos.size) {
     const productos = new Map(items.filter((i) => recs.some((r) => r.productoId === i.productoId && cortos.has(r.insumoId)))
       .map((i) => [i.productoId, { id: i.productoId, nombre: i.nombre }]));
@@ -89,7 +92,7 @@ export function devolverUnidades(tx: Tx, pedidoId: number, productoId: number, u
   return reponer(tx, pedidoId, usuarioId, filas, 'Unidades anuladas');
 }
 
-/** Productos que no se pueden preparar con el stock actual. */
+/** Productos que no se podrian preparar con el stock actual. */
 export function agotados(db: BaseOTx) {
   return new Set(db.selectDistinct({ id: recetas.productoId }).from(recetas).innerJoin(insumos, eq(insumos.id, recetas.insumoId))
     .where(lt(insumos.cantidad, recetas.cantidad)).all().map((x) => x.id));

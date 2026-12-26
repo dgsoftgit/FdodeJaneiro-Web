@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate } from 'react-router';
-import { api, enviar, MESAS, nombrePosto, PRIMER_MOSTRADOR, useConfig, useDinero, type Item, type Pedido, type Usuario } from './api.ts';
+import { api, enviar, MESAS, MOSTRADORES, nombrePosto, POSTOS_ESPECIALES, useConfig, useDinero, type Item, type Pedido, type Usuario } from './api.ts';
 import icono from './icono.png';
 
 export const Aviso = ({ error }: { error: unknown }) => (error ? <p className="aviso" role="alert">{(error as Error).message}</p> : null);
@@ -140,8 +140,8 @@ export function MoverCuenta({ posto, listo }: { posto: number; listo: () => void
   const [escrito, setEscrito] = useState('');
   const cuentas = useQuery({ queryKey: ['cuentas'], queryFn: () => api<{ posto: number; total: number }[]>('/cuentas'), enabled: abierto });
   const destino = Number(escrito);
-  const mostradores = [0, 1, 2, 3, 4].map((i) => PRIMER_MOSTRADOR + i).filter((n) => n !== posto);
-  const valido = destino !== posto && ((destino >= 1 && destino <= MESAS) || mostradores.includes(destino));
+  const sinMesa = [...POSTOS_ESPECIALES, ...MOSTRADORES].filter((n) => n !== posto);
+  const valido = destino !== posto && ((destino >= 1 && destino <= MESAS) || sinMesa.includes(destino));
   const conCuenta = cuentas.data?.find((c) => c.posto === destino);
   const mover = useMutation({
     mutationFn: (d: number) => enviar<{ unida: boolean }>(`/postos/${posto}/mover`, { destino: d }),
@@ -154,7 +154,7 @@ export function MoverCuenta({ posto, listo }: { posto: number; listo: () => void
       <b>Mover la cuenta de {nombrePosto(posto)}</b>
       <label>Al Posto número<input inputMode="numeric" autoFocus value={escrito} placeholder={`1 a ${MESAS}`}
         onChange={(e) => setEscrito(e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 3))} /></label>
-      <div className="acciones">{mostradores.map((n) => <button type="button" key={n} className="suave chico" onClick={() => setEscrito(String(n))}>{nombrePosto(n)}</button>)}</div>
+      <div className="acciones">{sinMesa.map((n) => <button type="button" key={n} className="suave chico" onClick={() => setEscrito(String(n))}>{nombrePosto(n)}</button>)}</div>
       {valido && (
         <p className={conCuenta ? 'aviso' : 'tenue'}>
           {conCuenta

@@ -39,7 +39,7 @@ export async function limpiar() {
     const sql = bar.sqlCrudo;
     for (const tabla of TABLAS) sql.exec(`delete from ${tabla}`);
     sql.exec('delete from sqlite_sequence');
-    db.insert(t.configuracion).values({ id: 1 }).run();
+    db.insert(t.configuracion).values({ id: 1, controlStock: true }).run(); // las pruebas del limite de stock lo necesitan prendido
     db.insert(t.datosFiscales).values({ id: 1 }).run();
     db.insert(t.postos).values([1, 2, 3].map((n) => ({ numero: n, token: `qr-${n}` }))).run();
     db.insert(t.usuarios).values((['admin', 'gerencia', 'mozo', 'barra', 'cajero'] as const)

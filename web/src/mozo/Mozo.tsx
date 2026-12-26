@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, duracion, enviar, ErrorApi, FORMAS_PAGO, type FormaPago, MESAS, nombrePosto, PRIMER_MOSTRADOR, semaforo, useAhora, useAvisos, useConfig, useDinero, uuid, type Cuenta, type Ticket } from '../compartido/api.ts';
+import { api, duracion, enviar, ErrorApi, FORMAS_PAGO, type FormaPago, MESAS, MOSTRADORES, nombrePosto, POSTOS_ESPECIALES, semaforo, useAhora, useAvisos, useConfig, useDinero, uuid, type Cuenta, type Ticket } from '../compartido/api.ts';
 import { Anular, Aviso, DetallePedido, Encabezado, Modal, MoverCuenta } from '../compartido/ui.tsx';
 
 type Resumen = { id: number; posto: number; total: number; pendientes: number };
@@ -197,7 +197,6 @@ function Cobro({ posto, pedidoId, cerrar }: { posto: number; pedidoId?: number; 
 
 type Producto = { id: number; nombre: string; precioCentavos: number; agotado: boolean };
 type Carta = { categorias: { id: number; nombre: string; productos: Producto[] }[] };
-const MOSTRADORES = [0, 1, 2, 3, 4].map((i) => PRIMER_MOSTRADOR + i);
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** Botones con las mesas que este mozo suele atender: el sistema las aprende de lo que carga, entrega y cobra. */
@@ -263,6 +262,10 @@ function NuevoPedido({ inicial, cerrar, verCuenta }: { inicial: number | null; c
           <button disabled={!(numero >= 1 && numero <= MESAS)}>Seguir</button>
         </form>
         <MisPostos elegir={setPosto} />
+        <p className="tenue">Postos especiales:</p>
+        <div className="acciones">
+          {POSTOS_ESPECIALES.map((n) => <button key={n} className="suave" onClick={() => setPosto(n)}>{nombrePosto(n)}</button>)}
+        </div>
         <p className="tenue">O una venta en la barra, sin mesa:</p>
         <div className="acciones">
           {MOSTRADORES.map((n) => <button key={n} className="suave" onClick={() => setPosto(n)}>{nombrePosto(n)}</button>)}
