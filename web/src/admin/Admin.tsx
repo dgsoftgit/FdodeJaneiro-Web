@@ -1,9 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, Route, Routes } from 'react-router';
-import { api, enviar, horaCorta, nombrePosto, PRIMER_MOSTRADOR, useAvisos, useConfig, useDinero, type Config, type Cuenta, type Pedido, type Usuario } from '../compartido/api.ts';
+import { api, enviar, horaCorta, nombrePosto, PRIMER_MOSTRADOR, useAvisos, useDinero, type Config, type Cuenta, type Pedido, type Usuario } from '../compartido/api.ts';
 import { Anular, Aviso, DetallePedido, MoverCuenta, Encabezado, Modal } from '../compartido/ui.tsx';
-import logo from '../cliente/logo.png';
 import Facturacion from './Facturacion.tsx';
 
 type Categoria = { id: number; nombre: string; orden: number; sector: 'barra' | 'cocina' };
@@ -33,10 +32,10 @@ function Formulario({ guardar, listo, boton = 'Guardar', children }: {
   );
 }
 
-const SECCIONES = [['', 'Postos'], ['carta', 'Carta'], ['stock', 'Stock'], ['usuarios', 'Usuarios'], ['qr', 'QR'], ['facturacion', 'Facturación'], ['config', 'Configuración']] as const;
+const SECCIONES = [['', 'Postos'], ['carta', 'Carta'], ['stock', 'Stock'], ['usuarios', 'Usuarios'], ['facturacion', 'Facturación'], ['config', 'Configuración']] as const;
 
 export default function Admin() {
-  const conectado = useAvisos('/eventos', { tickets: ['cuentas', 'cuenta'], stock: ['insumos', 'movimientos', 'carta'], carta: ['carta'], config: ['config'] });
+  const conectado = useAvisos({ tickets: ['cuentas', 'cuenta'], stock: ['insumos', 'movimientos', 'carta'], carta: ['carta'], config: ['config'] });
   return (
     <div className="ancho">
       <Encabezado titulo="Administración" conectado={conectado}>
@@ -49,7 +48,6 @@ export default function Admin() {
           <Route path="carta" element={<Carta />} />
           <Route path="stock" element={<Stock />} />
           <Route path="usuarios" element={<Usuarios />} />
-          <Route path="qr" element={<Qr />} />
           <Route path="facturacion" element={<Facturacion />} />
           <Route path="config" element={<Configuracion />} />
         </Routes>
@@ -102,7 +100,7 @@ function VerPosto({ posto, cerrar }: { posto: Posto; cerrar: () => void }) {
       )}
       <Formulario key={String(posto.activo)} boton={posto.activo ? 'Desactivar Posto' : 'Activar Posto'}
         guardar={() => enviar(`/admin/postos/${posto.id}`, { activo: !posto.activo }, 'PUT')} listo={cerrar}>
-        <p className="tenue">{posto.activo ? 'Al desactivarlo, su QR deja de aceptar pedidos.' : 'Al activarlo, su QR vuelve a aceptar pedidos.'}</p>
+        <p className="tenue">{posto.activo ? 'Al desactivarlo, no se le pueden cargar pedidos.' : 'Al activarlo, vuelve a aceptar pedidos.'}</p>
       </Formulario>
     </Modal>
   );
@@ -329,46 +327,6 @@ function Usuarios() {
             <label>{u ? 'Contraseña nueva (vacío: no cambia)' : 'Contraseña'}<input name="clave" type="password" minLength={8} required={!u} autoComplete="new-password" /></label>
             {u && <label><input type="checkbox" name="activo" defaultChecked={u.activo} /> Activo</label>}
           </Formulario>
-        </Modal>
-      )}
-    </section>
-  );
-}
-
-// ---- QR
-function Qr() {
-  const { nombreBar } = useConfig();
-  const [rango, setRango] = useState({ desde: 1, hasta: 20 });
-  const { data, error } = useQuery({ queryKey: ['qr', rango], queryFn: () => api<{ numero: number; svg: string }[]>(`/admin/qr?desde=${rango.desde}&hasta=${rango.hasta}`) });
-  const postos = useQuery({ queryKey: ['postos'], queryFn: () => api<Posto[]>('/admin/postos') });
-  const elegidos = postos.data?.filter((p) => p.numero >= rango.desde && p.numero <= rango.hasta).map((p) => p.id) ?? [];
-  const [confirma, setConfirma] = useState(false);
-  return (
-    <section>
-      <form className="fila no-imprime" onSubmit={(e) => {
-        e.preventDefault();
-        const f = new FormData(e.currentTarget);
-        setRango({ desde: Number(f.get('desde')), hasta: Number(f.get('hasta')) });
-      }}>
-        <label>Desde<input name="desde" type="number" min={1} max={500} required defaultValue={rango.desde} /></label>
-        <label>Hasta<input name="hasta" type="number" min={1} max={500} required defaultValue={rango.hasta} /></label>
-        <button>Ver</button><button type="button" className="suave" onClick={() => print()}>Imprimir</button>
-        <button type="button" className="suave" onClick={() => setConfirma(true)}>Regenerar…</button>
-      </form>
-      <Aviso error={error ?? postos.error} />
-      <div className="hojas">
-        {data?.map((q) => (
-          <div className="qr" key={q.numero}>
-            <header><img src={logo} alt={nombreBar} /><b>Posto {q.numero}</b></header>
-            <div dangerouslySetInnerHTML={{ __html: q.svg }} />
-            <small>Escaneá para pedir</small>
-          </div>
-        ))}
-      </div>
-      {confirma && (
-        <Modal titulo="Regenerar QR" cerrar={() => setConfirma(false)}>
-          <p>Los QR impresos de los Postos {rango.desde} a {rango.hasta} dejarán de funcionar y habrá que imprimirlos de nuevo.</p>
-          <Formulario boton={`Regenerar ${elegidos.length} QR`} listo={() => setConfirma(false)} guardar={() => enviar('/admin/postos/regenerar', { ids: elegidos })}>{null}</Formulario>
         </Modal>
       )}
     </section>

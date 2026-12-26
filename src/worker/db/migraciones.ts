@@ -49,5 +49,19 @@ export const MIGRACIONES: { nombre: string; pasos: string[] }[] = [
       "CREATE TABLE `usuarios` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`usuario` text NOT NULL,\n\t`nombre` text NOT NULL,\n\t`clave_hash` text NOT NULL,\n\t`rol` text NOT NULL,\n\t`activo` integer DEFAULT true NOT NULL\n);",
       "CREATE UNIQUE INDEX `usuarios_usuario_unique` ON `usuarios` (`usuario`);"
     ]
+  },
+  {
+    "nombre": "0001_200_postos_sin_qr",
+    "pasos": [
+      "-- Quedan las mesas 1 a 200 y los mostradores. Las 201 a 500 se desactivan (no se borran: tienen ventas asociadas).\nUPDATE `postos` SET `activo` = 0 WHERE `numero` BETWEEN 201 AND 500;",
+      "-- Sin pedidos por QR, las sesiones de los celulares ya no sirven.\nDELETE FROM `sesiones_cliente`;"
+    ]
+  },
+  {
+    "nombre": "0002_mis_postos",
+    "pasos": [
+      "CREATE TABLE `mozo_postos` (\n\t`usuario_id` integer NOT NULL,\n\t`posto_id` integer NOT NULL,\n\t`puntos` real NOT NULL,\n\t`ultimo` integer NOT NULL,\n\tPRIMARY KEY(`usuario_id`, `posto_id`),\n\tFOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`posto_id`) REFERENCES `postos`(`id`) ON UPDATE no action ON DELETE no action\n);",
+      "-- Arranca con lo ya trabajado: los pedidos que cada mozo entrego en las mesas.\nINSERT INTO `mozo_postos` (`usuario_id`, `posto_id`, `puntos`, `ultimo`)\nSELECT p.`atendido_por`, c.`posto_id`, count(*), max(p.`atendido_en`)\nFROM `pedidos` p JOIN `cuentas` c ON c.`id` = p.`cuenta_id`\nWHERE p.`atendido_por` IS NOT NULL AND p.`atendido_en` IS NOT NULL\nGROUP BY p.`atendido_por`, c.`posto_id`;"
+    ]
   }
 ];

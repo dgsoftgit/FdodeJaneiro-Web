@@ -20,7 +20,7 @@ const soloNumeros = (v: string) => v.replace(/\D/g, '').replace(/^0+(?=\d)/, '')
 const fechaHora = (iso: string) => `${new Date(iso).toLocaleDateString('es-PY')} ${horaCorta(iso)}`;
 
 export default function Caja() {
-  const conectado = useAvisos('/eventos', { caja: ['caja', 'turnos'], tickets: ['caja'] });
+  const conectado = useAvisos({ caja: ['caja', 'turnos'], tickets: ['caja'] });
   const { data, error } = useQuery({ queryKey: ['caja'], queryFn: () => api<{ abierto: Abierta | null }>('/caja') });
   const turnos = useQuery({ queryKey: ['turnos'], queryFn: () => api<Turno[]>('/caja/turnos') });
   const [resultado, setResultado] = useState<Turno | null>(null);

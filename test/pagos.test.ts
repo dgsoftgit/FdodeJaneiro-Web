@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest';
 import { pagos } from '../src/worker/db/schema.ts';
 import { periodo } from '../src/worker/metricas/rutas.ts';
-import { cliente, enBar, limpiar, pedir, personal } from './ayuda.ts';
+import { enBar, limpiar, pedir, personal, mesa } from './ayuda.ts';
 
 beforeEach(limpiar);
 
@@ -9,7 +9,7 @@ const losPagos = () => enBar((db) => db.select().from(pagos).all());
 
 /** Posto 1 con 2 cervezas (2000) y 1 gin tonic (2500): total 4500, todo entregado. */
 async function cuentaLista() {
-  const c = await cliente(1);
+  const c = await mesa(1);
   const mozo = await personal('mozo');
   for (const [p, n] of [[1, 2], [2, 1]] as const) await mozo.post(`/api/pedidos/${(await pedir(c, p, n)).cuerpo.id}/atender`);
   const cuenta = (await mozo.get('/api/postos/1/cuenta')).cuerpo.cuenta;

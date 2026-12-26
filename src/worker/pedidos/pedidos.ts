@@ -1,14 +1,12 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { errorReescanear, type SesionCliente } from '../auth/rutas.ts';
 import type { Base, BaseOTx } from '../db/conexion.ts';
-import { anulaciones, categorias, cuentas, pedidoItems, pedidos, postos, productos, sesionesCliente, usuarios } from '../db/schema.ts';
+import { anulaciones, categorias, cuentas, pedidoItems, pedidos, postos, productos, usuarios } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
 import { descontar, devolver, devolverUnidades } from '../stock/stock.ts';
 import { enLotes, filasPorLote } from '../db/lotes.ts';
 import { recalcularCuenta } from '../cuentas/resumen.ts';
-
-export const MAX_PEDIDOS_POR_MINUTO = 5;
+import { aprender } from './zonas.ts';
 
 export const esquemaPedido = z.object({
   clave: z.uuid(),
@@ -17,24 +15,17 @@ export const esquemaPedido = z.object({
   })).min(1).max(30),
 });
 
-/** Quien carga el pedido: el cliente con su sesion del QR, o un mozo para un Posto (mesa o mostrador). */
-export type Origen = { cliente: SesionCliente } | { mozoId: number; postoId: number };
+/** El mozo que carga el pedido y para que Posto (mesa o mostrador). */
+export type Origen = { mozoId: number; postoId: number };
 
 /**
  * Todo dentro de una transaccion sincronica: el objeto del bar no atiende otra operacion en el medio,
  * asi que no hacen falta los bloqueos de fila del sistema local.
  */
-export function crearPedido(db: Base, origen: Origen, datos: z.infer<typeof esquemaPedido>) {
-  const cliente = 'cliente' in origen ? origen.cliente : null;
-  const postoId = cliente ? cliente.postoId : (origen as { postoId: number }).postoId;
+export function crearPedido(db: Base, { mozoId, postoId }: Origen, datos: z.infer<typeof esquemaPedido>) {
   return db.transaction((tx) => {
     const posto = tx.select().from(postos).where(eq(postos.id, postoId)).get();
-    if (cliente) {
-      // Si se cobro la cuenta, esta sesion ya no vale.
-      const sesion = tx.select({ v: sesionesCliente.venceEn }).from(sesionesCliente)
-        .where(and(eq(sesionesCliente.tokenHash, cliente.tokenHash), gt(sesionesCliente.venceEn, new Date()))).get();
-      if (!posto?.activo || !sesion) throw errorReescanear();
-    } else if (!posto?.activo) {
+    if (!posto?.activo) {
       throw new ErrorNegocio(409, 'posto_inactivo', 'Ese Posto está desactivado.');
     }
 
@@ -45,29 +36,18 @@ export function crearPedido(db: Base, origen: Origen, datos: z.infer<typeof esqu
       return { id: previo.id, repetido: true, cambioCarta: false };
     }
 
-    // El limite frena abusos desde los celulares de los clientes; el mozo puede cargar seguido (mostrador).
-    if (cliente) {
-      // Solo los pedidos de la cuenta abierta de este Posto (indice por cuenta), no los de todo el bar.
-      const abierta = tx.select({ id: cuentas.id }).from(cuentas).where(and(eq(cuentas.postoId, posto.id), isNull(cuentas.cerradaEn))).get();
-      const recientes = abierta ? tx.select({ n: count() }).from(pedidos)
-        .where(and(eq(pedidos.cuentaId, abierta.id), isNull(pedidos.cargadoPor), gt(pedidos.creadoEn, new Date(Date.now() - 60_000)))).get()!.n : 0;
-      if (recientes >= MAX_PEDIDOS_POR_MINUTO) {
-        throw new ErrorNegocio(429, 'muy_seguido', 'Se enviaron muchos pedidos seguidos. Esperá un minuto.');
-      }
-    }
-
     const ids = [...new Set(datos.items.map((i) => i.productoId))];
     const carta = new Map(tx.select().from(productos)
       .where(and(inArray(productos.id, ids), eq(productos.activo, true))).all().map((p) => [p.id, p]));
     if (carta.size !== ids.length) {
-      throw new ErrorNegocio(409, 'no_disponible', 'Un producto de tu pedido ya no está en la carta.',
+      throw new ErrorNegocio(409, 'no_disponible', 'Un producto del pedido ya no está en la carta.',
         { productos: ids.filter((i) => !carta.has(i)).map((id) => ({ id })) });
     }
 
     const abierta = tx.select({ id: cuentas.id }).from(cuentas).where(and(eq(cuentas.postoId, posto.id), isNull(cuentas.cerradaEn))).get();
     const cuentaId = abierta?.id ?? tx.insert(cuentas).values({ postoId: posto.id }).returning().get().id;
     const pedido = tx.insert(pedidos)
-      .values({ cuentaId, clave: datos.clave, cargadoPor: cliente ? null : (origen as { mozoId: number }).mozoId }).returning().get();
+      .values({ cuentaId, clave: datos.clave, cargadoPor: mozoId }).returning().get();
     const filas = datos.items.map((i) => {
       const p = carta.get(i.productoId)!;
       return { pedidoId: pedido.id, productoId: p.id, nombre: p.nombre, precioCentavos: p.precioCentavos, cantidad: i.cantidad, nota: i.nota };
@@ -75,6 +55,7 @@ export function crearPedido(db: Base, origen: Origen, datos: z.infer<typeof esqu
     for (const lote of enLotes(filas, filasPorLote(8))) tx.insert(pedidoItems).values(lote).run();
     const cambioCarta = descontar(tx, pedido.id);
     recalcularCuenta(tx, cuentaId);
+    aprender(tx, mozoId, posto.id);
     return { id: pedido.id, repetido: false, cambioCarta };
   });
 }
@@ -93,7 +74,10 @@ export function atender(db: Base, id: number, mozoId: number) {
       .where(and(eq(pedidos.id, id), eq(pedidos.estado, 'pendiente'))).returning({ cuentaId: pedidos.cuentaId }).all();
     const p = buscar(tx, id);
     if (!cambio.length && p.estado === 'cancelado') throw new ErrorNegocio(409, 'cancelado', 'Ese pedido fue cancelado.');
-    if (cambio.length) recalcularCuenta(tx, cambio[0]!.cuentaId);
+    if (cambio.length) {
+      recalcularCuenta(tx, cambio[0]!.cuentaId);
+      aprender(tx, mozoId, p.postoId);
+    }
     return { postoId: p.postoId, repetido: !cambio.length };
   });
 }

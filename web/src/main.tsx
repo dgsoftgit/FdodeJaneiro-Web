@@ -2,7 +2,6 @@ import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router';
-import { Bienvenida, Entrar, Pedido } from './cliente/Cliente.tsx';
 import { ErrorApi } from './compartido/api.ts';
 import { Inicio, Login, SoloRol } from './compartido/ui.tsx';
 import './estilos.css';
@@ -28,9 +27,8 @@ createRoot(document.getElementById('app')!).render(
         <Routes>
           <Route path="/" element={<Inicio />} />
           <Route path="/login" element={<Login />} />
-          <Route path="/p/:token" element={<Entrar />} />
-          <Route path="/bienvenida" element={<Bienvenida />} />
-          <Route path="/pedido" element={<Pedido />} />
+          {/* Los QR impresos que queden en alguna mesa: ya no se pide por ahi. */}
+          <Route path="/p/:token" element={<p className="centro">Ya no tomamos pedidos por QR. Pedile al mozo.</p>} />
           <Route path="/barra" element={<SoloRol roles={['barra', 'admin']}><Barra /></SoloRol>} />
           <Route path="/cocina" element={<SoloRol roles={['cocina', 'admin']}><Barra key="cocina" sector="cocina" /></SoloRol>} />
           <Route path="/caja" element={<SoloRol roles={['cajero', 'admin']}><Caja /></SoloRol>} />

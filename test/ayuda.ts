@@ -27,7 +27,7 @@ export async function enBar<T>(fn: (db: Base, bar: BarDO) => T): Promise<Awaited
 let hash: string | undefined;
 const TABLAS = [
   'anulaciones', 'movimientos_stock', 'pedido_items', 'pagos', 'retiros_caja', 'llamados', 'pedidos', 'cuentas', 'turnos_caja',
-  'sesiones_cliente', 'sesiones', 'intentos', 'recetas', 'productos', 'insumos', 'categorias', 'postos', 'usuarios',
+  'mozo_postos', 'sesiones_cliente', 'sesiones', 'intentos', 'recetas', 'productos', 'insumos', 'categorias', 'postos', 'usuarios',
   'configuracion', 'datos_fiscales',
 ];
 
@@ -102,14 +102,15 @@ export async function personal(rol: Rol) {
   if (r.estado !== 200) throw new Error(JSON.stringify(r));
   return n;
 }
-export async function cliente(posto: number) {
-  const n = new Navegador();
-  const r = await n.post('/api/cliente/entrar', { token: `qr-${posto}` });
-  if (r.estado !== 200) throw new Error(JSON.stringify(r));
-  return n;
+/** Un mozo cargando pedidos para un Posto. */
+export async function mesa(posto: number) {
+  return Object.assign(await personal('mozo'), { posto });
 }
-export const pedir = (n: Navegador, productoId: number, cantidad: number, clave: string = crypto.randomUUID()) =>
-  n.post('/api/cliente/pedidos', { clave, items: [{ productoId, cantidad, nota: 'sin hielo' }] });
+export type Mesa = Awaited<ReturnType<typeof mesa>>;
+export const pedir = (m: Mesa, productoId: number, cantidad: number, clave: string = crypto.randomUUID()) =>
+  m.post(`/api/postos/${m.posto}/pedidos`, { clave, items: [{ productoId, cantidad, nota: 'sin hielo' }] });
+/** Cuenta abierta del Posto, o null. */
+export const cuentaDe = async (m: Mesa) => (await m.get(`/api/postos/${m.posto}/cuenta`)).cuerpo.cuenta;
 
 export const stock = (insumo: number) => enBar((db) => db.select().from(t.insumos).all().find((i) => i.id === insumo)!.cantidad);
 

@@ -1,6 +1,6 @@
 /**
  * Simula una noche muy cargada contra `wrangler dev` (nunca contra produccion):
- * 500 celulares con su WebSocket, 3 pedidos por mesa, barra, cocina y mozos con sus pantallas en vivo,
+ * 200 mesas con 3 pedidos cada una, que cargan los mozos; barra, cocina y mozos con sus pantallas en vivo,
  * y al final cobro de todas las cuentas. Mide demoras, revisa los datos y, sobre todo, el CONSUMO
  * frente a los limites diarios del plan gratis de Cloudflare.
  *
@@ -15,7 +15,9 @@ const base = a.url ?? 'http://localhost:8788';
 if (base.startsWith(URL_PRODUCCION) || !/^http:\/\/(localhost|127\.0\.0\.1)/.test(base)) throw new Error('La simulación es solo contra wrangler dev local.');
 const clave = process.env.SIM_CLAVE;
 if (!clave) throw new Error('Falta SIM_CLAVE (la ADMIN_CLAVE_INICIAL que se le dio a wrangler dev).');
-const MESAS = Number(a.mesas ?? 500);
+const MESAS = Number(a.mesas ?? 200);
+if (!(MESAS >= 1 && MESAS <= 200)) throw new Error('--mesas va de 1 a 200.');
+const MOZOS = Number(a.mozos ?? 8);
 const DURACION = Number(a.segundos ?? 60) * 1000;
 
 const admin = await entrar(base, 'admin', clave);
@@ -23,16 +25,16 @@ const json = async (r: Response) => { const d = await r.json(); if (!r.ok) throw
 const post = (f: typeof admin, ruta: string, body: unknown) =>
   f(ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-// Preparacion: la carta real con stock de sobra, dos mozos, barra, cocina y la caja abierta.
+// Preparacion: la carta real con stock de sobra, los mozos, barra, cocina y la caja abierta.
 const carta = JSON.parse(readFileSync(new URL('../datos/carta-local.json', import.meta.url), 'utf8'));
 for (const i of carta.insumos) i.cantidad = 1_000_000;
 await json(await post(admin, '/api/admin/importar-carta', carta));
 const claveSim = crypto.randomUUID();
-for (const [usuario, rol] of [['sim1', 'mozo'], ['sim2', 'mozo'], ['simbarra', 'barra'], ['simcocina', 'cocina']]) {
+for (const [usuario, rol] of [...Array.from({ length: MOZOS }, (_, i) => [`sim${i + 1}`, 'mozo']), ['simbarra', 'barra'], ['simcocina', 'cocina']]) {
   await json(await post(admin, '/api/admin/usuarios', { usuario, nombre: usuario, rol, clave: claveSim }));
 }
 await json(await post(admin, '/api/caja/abrir', { fondo: 0 }));
-const postos = ((await json(await admin('/api/admin/respaldo'))).tablas.postos as { numero: number; token: string }[])
+const postos = ((await json(await admin('/api/admin/respaldo'))).tablas.postos as { numero: number }[])
   .filter((p) => p.numero <= MESAS);
 const productos = (carta.productos as { id: number }[]).map((p) => p.id);
 const consumoAntes = await json(await admin('/api/admin/consumo'));
@@ -56,8 +58,8 @@ const azar = (n: number) => Math.floor(Math.random() * n);
 const sockets: WebSocket[] = [];
 
 /** Abre el WebSocket como lo hace la web y, como ella, vuelve a pedir lo que el aviso dice que cambio. */
-function escuchar(ruta: string, cookie: string, alAviso: (tema: string) => void) {
-  const ws = new WebSocket(`${base.replace('http', 'ws')}/api${ruta}`, { headers: { cookie } } as unknown as string[]);
+function escuchar(cookie: string, alAviso: (tema: string) => void) {
+  const ws = new WebSocket(`${base.replace('http', 'ws')}/api/eventos`, { headers: { cookie } } as unknown as string[]);
   ws.onmessage = (e) => { avisos++; alAviso(String(e.data)); };
   sockets.push(ws);
   return new Promise<void>((ok) => { ws.onopen = () => ok(); ws.onerror = () => { fallas['websocket'] = (fallas['websocket'] ?? 0) + 1; ok(); }; });
@@ -68,52 +70,53 @@ const pantalla = async (usuario: string, rutas: string[]) => {
   const f = (await pedir('login', '/api/login', '', { usuario, clave: claveSim })).cookie;
   // Como la web: los avisos seguidos se juntan en una sola recarga (700 ms).
   let esperando = false;
-  await escuchar('/eventos', f, (tema) => {
+  await escuchar(f, (tema) => {
     if (tema !== 'tickets' || esperando) return;
     esperando = true;
     setTimeout(() => { esperando = false; for (const r of rutas) void pedir(`pantalla ${r}`, r, f); }, 700);
   });
   return f;
 };
-const mozo1 = await pantalla('sim1', ['/api/tickets', '/api/cuentas', '/api/llamados']);
-const mozo2 = await pantalla('sim2', ['/api/tickets', '/api/cuentas', '/api/llamados']);
+const mozos: string[] = [];
+for (let i = 1; i <= MOZOS; i++) mozos.push(await pantalla(`sim${i}`, ['/api/tickets', '/api/cuentas']));
+const mozo1 = mozos[0]!;
 await pantalla('simbarra', ['/api/tickets?sector=barra']);
 await pantalla('simcocina', ['/api/tickets?sector=cocina']);
 
-async function mesa(p: { numero: number; token: string }) {
-  await dormir(azar(5000));
-  const { cookie } = await pedir('entrar', '/api/cliente/entrar', '', { token: p.token });
-  await escuchar('/cliente/eventos', cookie, (tema) => {
-    if (tema === 'tickets') void pedir('cliente: cuenta (aviso)', '/api/cliente/cuenta', cookie);
-    if (tema === 'carta') void pedir('cliente: carta (aviso)', '/api/cliente/carta', cookie);
-  });
-  await pedir('cliente: carta', '/api/cliente/carta', cookie);
+/** Los 3 pedidos de una mesa, cada uno cargado por el mozo que pasa. */
+async function mesa(p: { numero: number }) {
   for (let k = 0; k < 3; k++) {
     await dormir(azar(DURACION / 3));
-    await pedir('crear pedido', '/api/cliente/pedidos', cookie, {
+    const f = mozos[azar(MOZOS)]!;
+    await pedir('mozo: carta', '/api/mozo/carta', f); // al abrir "Nuevo pedido"
+    await pedir('crear pedido', `/api/postos/${p.numero}/pedidos`, f, {
       clave: crypto.randomUUID(), items: Array.from({ length: 1 + azar(3) }, () => ({ productoId: productos[azar(productos.length)]!, cantidad: 1 + azar(3), nota: '' })),
     });
   }
-  if (Math.random() < 0.3) await pedir('llamar al mozo', '/api/cliente/llamados', cookie, { tipo: 'mozo' });
 }
 let fin = false;
+/** Cada mozo entrega de a un ticket, del mas viejo al mas nuevo. Tras cada uno la web vuelve a pedir sus listas. */
+const enMano = new Set<number>();
 async function atiende(f: string) {
   while (!fin) {
-    const { d } = await pedir('tickets', '/api/tickets', f);
-    for (const t of ((d ?? []) as { id: number }[]).slice(0, 20)) await pedir('atender', `/api/pedidos/${t.id}/atender`, f, {});
-    for (const l of ((await pedir('llamados', '/api/llamados', f)).d ?? []) as { id: number }[]) await pedir('atender llamado', `/api/llamados/${l.id}/atender`, f, {});
+    const t = (((await pedir('tickets', '/api/tickets', f)).d ?? []) as { id: number }[]).find((x) => !enMano.has(x.id));
+    if (t) {
+      enMano.add(t.id);
+      await pedir('atender', `/api/pedidos/${t.id}/atender`, f, {});
+      await pedir('cuentas', '/api/cuentas', f);
+    }
     await dormir(1000);
   }
 }
 
 const inicio = Date.now();
-const mozos = Promise.all([atiende(mozo1), atiende(mozo2)]);
+const atendiendo = Promise.all(mozos.map(atiende));
 await Promise.all(postos.map(mesa));
 fin = true;
-await mozos;
+await atendiendo;
 for (const t of (await pedir('tickets', '/api/tickets', mozo1)).d) await pedir('atender', `/api/pedidos/${t.id}/atender`, mozo1, {});
 const abiertas = (await pedir('cuentas', '/api/cuentas', mozo1)).d as { id: number; total: number }[];
-await Promise.all([mozo1, mozo2].map(async (f) => {
+await Promise.all(mozos.map(async (f) => {
   for (let c = abiertas.pop(); c; c = abiertas.pop()) {
     await pedir('cobrar', `/api/cuentas/${c.id}/cobrar`, f, { totalEsperado: c.total, pagos: c.total ? [{ forma: 'efectivo', monto: c.total }] : [] });
   }
@@ -146,15 +149,13 @@ const gasto = {
 };
 // Los latidos (1 cada 50 s por pantalla abierta) tambien cuentan como pedidos: 20 mensajes = 1 pedido.
 const latidosPorHora = (sockets.length * 3600) / 50 / 20;
-console.log(`\nCONSUMO (${MESAS} mesas, ${pedidos.length} pedidos, ${segundos.toFixed(0)} s):`);
+console.log(`\nCONSUMO (${MESAS} mesas, ${MOZOS} mozos, ${pedidos.length} pedidos, ${segundos.toFixed(0)} s):`);
 for (const [k, v] of Object.entries(gasto)) {
   const lim = consumo.limitesDiarios[k];
   console.log(`  ${k}: ${v.toLocaleString('es')} de ${lim.toLocaleString('es')} por día (${((100 * v) / lim).toFixed(1)} %)`);
 }
 console.log(`  + latidos de ${sockets.length} pantallas: unos ${Math.round(latidosPorHora).toLocaleString('es')} pedidos por hora abiertas`);
 if (a.detalle !== undefined) console.log('Consultas que más filas leen:', consumo.masLeidas);
-// Despues de cobrar, el celular que vuelve a pedir la cuenta recibe "reescanear": es lo esperado.
-delete fallas['cliente: cuenta (aviso): reescanear'];
 const mal = Object.keys(fallas).length || resumen.pendientes || resumen.cuentasAbiertas || resumen.stockMal || pedidos.length !== postos.length * 3;
 console.log(mal ? 'NO CUMPLE: revisar fallas o datos.' : 'Datos consistentes y sin fallas.');
 process.exitCode = mal ? 1 : 0;

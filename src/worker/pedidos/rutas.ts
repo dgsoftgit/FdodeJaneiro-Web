@@ -1,6 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { exigirCliente, exigirRol } from '../auth/rutas.ts';
+import { exigirRol } from '../auth/rutas.ts';
 import { cobrar, cuentaAbierta, cuentasAbiertas, moverCuenta } from '../cuentas/cuentas.ts';
 import { cuerpo, type App, type Bar } from '../contexto.ts';
 import type { Base } from '../db/conexion.ts';
@@ -9,6 +9,7 @@ import { ErrorNegocio } from '../errores.ts';
 import type { Imagenes } from '../carta/imagenes.ts';
 import { agotados } from '../stock/stock.ts';
 import { anular, atender, cancelar, crearPedido, esquemaPedido, ticketsPendientes } from './pedidos.ts';
+import { misPostos } from './zonas.ts';
 
 export const idDe = (v: string | undefined) => z.coerce.number().int().positive().max(2147483647).parse(v);
 export const numeroDe = (v: string | undefined) => z.coerce.number().int().min(1).max(520).parse(v);
@@ -23,7 +24,7 @@ const esquemaCobro = z.object({
     'Lo recibido en efectivo no puede ser menos que el monto.')).max(10),
 });
 
-/** La carta que ven el cliente y el mozo: solo productos activos, con foto y si estan agotados. */
+/** La carta que ve el mozo: solo productos activos, con foto y si estan agotados. */
 export function carta(db: Base, imagenes: Imagenes) {
   const cats = db.select().from(categorias).orderBy(asc(categorias.orden), asc(categorias.id)).all();
   const prods = db.select().from(productos).where(eq(productos.activo, true)).orderBy(asc(productos.nombre)).all();
@@ -54,38 +55,20 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
 
   app.get('/api/config', (c) => c.json(cache.obtener('config', () => leerConfig(db))));
 
-  // ---- Cliente
-  app.get('/api/cliente/carta', (c) => {
-    const s = exigirCliente(db, c);
-    return c.json({ posto: s.numero, categorias: laCarta() });
-  });
-
-  app.get('/api/cliente/cuenta', (c) => {
-    const s = exigirCliente(db, c);
-    return c.json({ posto: s.numero, cuenta: cuentaAbierta(db, s.postoId) });
-  });
-
-  app.post('/api/cliente/pedidos', async (c) => {
-    const datos = await cuerpo(c);
-    const s = exigirCliente(db, c);
-    const r = crearPedido(db, { cliente: s }, esquemaPedido.parse(datos));
-    if (!r.repetido) { avisos.emitir('tickets', s.postoId); avisos.emitir('stock'); }
-    if (r.cambioCarta) avisos.emitir('carta');
-    return c.json({ id: r.id });
-  });
-
   // ---- Mozo: carga pedidos para una mesa o un Posto de mostrador
   app.get('/api/mozo/carta', (c) => {
     exigirRol(db, c, 'mozo');
     return c.json({ categorias: laCarta() });
   });
 
+  app.get('/api/mozo/postos', (c) => c.json(misPostos(db, exigirRol(db, c, 'mozo').id)));
+
   app.post('/api/postos/:numero/pedidos', async (c) => {
     const datos = await cuerpo(c);
     const u = exigirRol(db, c, 'mozo');
     const p = buscarPosto(numeroDe(c.req.param('numero')));
     const r = crearPedido(db, { mozoId: u.id, postoId: p.id }, esquemaPedido.parse(datos));
-    if (!r.repetido) { avisos.emitir('tickets', p.id); avisos.emitir('stock'); }
+    if (!r.repetido) { avisos.emitir('tickets'); avisos.emitir('stock'); }
     if (r.cambioCarta) avisos.emitir('carta');
     return c.json({ id: r.id });
   });
@@ -111,19 +94,17 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
   // Mozo o encargado: el grupo se cambia de mesa (mover) o se juntan dos mesas (unir).
   app.post('/api/postos/:numero/mover', async (c) => {
     const datos = await cuerpo(c);
-    const u = exigirRol(db, c, 'mozo', 'admin');
+    exigirRol(db, c, 'mozo', 'admin');
     const { destino } = z.object({ destino: z.int().min(1).max(520) }).parse(datos);
-    const r = moverCuenta(db, numeroDe(c.req.param('numero')), destino, u.id);
-    avisos.emitir('tickets', r.origenId);
-    avisos.emitir('llamados', r.origenId);
-    avisos.emitir('tickets', r.destinoId);
+    const r = moverCuenta(db, numeroDe(c.req.param('numero')), destino);
+    avisos.emitir('tickets');
     return c.json({ unida: r.unida });
   });
 
   app.post('/api/pedidos/:id/atender', (c) => {
     const u = exigirRol(db, c, 'mozo');
     const r = atender(db, idDe(c.req.param('id')), u.id);
-    if (!r.repetido) avisos.emitir('tickets', r.postoId);
+    if (!r.repetido) avisos.emitir('tickets');
     return c.json({ repetido: r.repetido });
   });
 
@@ -135,7 +116,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     const p = db.select({ cuentaId: pedidos.cuentaId }).from(pedidos).where(eq(pedidos.id, id)).get();
     if (!p) throw new ErrorNegocio(404, 'no_existe', 'Ese pedido no existe.');
     const r = cobrar(db, p.cuentaId, u.id, totalEsperado, pagos, id);
-    if (!r.repetido) { avisos.emitir('tickets', r.postoId); avisos.emitir('llamados', r.postoId); }
+    if (!r.repetido) avisos.emitir('tickets');
     return c.json({ repetido: r.repetido });
   });
 
@@ -144,7 +125,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     const u = exigirRol(db, c, 'mozo');
     const x = esquemaCobro.parse(datos);
     const r = cobrar(db, idDe(c.req.param('id')), u.id, x.totalEsperado, x.pagos);
-    if (!r.repetido) { avisos.emitir('tickets', r.postoId); avisos.emitir('llamados', r.postoId); }
+    if (!r.repetido) avisos.emitir('tickets');
     return c.json({ repetido: r.repetido });
   });
 
@@ -159,7 +140,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     const pedidoId = idDe(c.req.param('id'));
     cache.olvidarItems(pedidoId);
     const r = anular(db, pedidoId, datos, u);
-    avisos.emitir('tickets', r.postoId);
+    avisos.emitir('tickets');
     avisos.emitir('stock');
     if (r.cambioCarta) avisos.emitir('carta');
     return c.json({ cancelado: r.cancelado });
@@ -170,7 +151,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     const u = exigirRol(db, c, 'admin');
     const { motivo } = z.object({ motivo: z.string().trim().min(3, 'Escribí el motivo.').max(300) }).parse(body);
     const r = cancelar(db, idDe(c.req.param('id')), u.id, motivo);
-    if (!r.repetido) { avisos.emitir('tickets', r.postoId); avisos.emitir('stock'); }
+    if (!r.repetido) { avisos.emitir('tickets'); avisos.emitir('stock'); }
     if (r.cambioCarta) avisos.emitir('carta');
     return c.json({ repetido: r.repetido });
   });

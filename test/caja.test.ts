@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
 import { turnosCaja } from '../src/worker/db/schema.ts';
-import { cliente, enBar, limpiar, pedir, personal } from './ayuda.ts';
+import { enBar, limpiar, pedir, personal, mesa } from './ayuda.ts';
 
 beforeEach(async () => {
   await limpiar();
@@ -9,7 +9,7 @@ beforeEach(async () => {
 
 /** Cuenta del Posto 1 con 1 gin tonic (2500), ya entregado. */
 async function cuentaLista(posto = 1) {
-  const c = await cliente(posto);
+  const c = await mesa(posto);
   const mozo = await personal('mozo');
   await mozo.post(`/api/pedidos/${(await pedir(c, 2, 1)).cuerpo.id}/atender`);
   return { mozo, id: (await mozo.get(`/api/postos/${posto}/cuenta`)).cuerpo.cuenta.id as number };

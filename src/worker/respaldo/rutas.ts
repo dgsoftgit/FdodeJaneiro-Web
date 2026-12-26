@@ -7,7 +7,7 @@ import { ErrorNegocio } from '../errores.ts';
 
 /** Tablas que van en el respaldo. Las sesiones y los intentos de login no: se rehacen solos. */
 export const TABLAS_RESPALDO = [
-  'configuracion', 'datos_fiscales', 'usuarios', 'postos', 'categorias', 'productos', 'insumos', 'recetas',
+  'configuracion', 'datos_fiscales', 'usuarios', 'postos', 'mozo_postos', 'categorias', 'productos', 'insumos', 'recetas',
   'turnos_caja', 'retiros_caja', 'cuentas', 'pedidos', 'pedido_items', 'anulaciones', 'pagos', 'llamados', 'movimientos_stock',
 ] as const;
 

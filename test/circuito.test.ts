@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
-import { cuentas, insumos, movimientosStock, pedidos, recetas, sesionesCliente } from '../src/worker/db/schema.ts';
-import { cliente, cobro, enBar, limpiar, Navegador, pedir, personal, stock } from './ayuda.ts';
+import { cuentas, insumos, movimientosStock, pedidos, recetas } from '../src/worker/db/schema.ts';
+import { cuentaDe, cobro, enBar, limpiar, Navegador, pedir, personal, stock, mesa } from './ayuda.ts';
 
 beforeEach(limpiar);
 
 test('circuito completo: pedir, atender, pedir, atender y cobrar, cuenta nueva', async () => {
-  const c = await cliente(1);
+  const c = await mesa(1);
   const mozo = await personal('mozo');
   const p1 = await pedir(c, 1, 2);
   const t = (await mozo.get('/api/tickets')).cuerpo;
@@ -19,27 +19,27 @@ test('circuito completo: pedir, atender, pedir, atender y cobrar, cuenta nueva',
   expect((await mozo.post(`/api/pedidos/${p2.cuerpo.id}/cobrar`, cobro(4500))).estado).toBe(200);
   expect(await stock(1)).toBe(8);
   expect(await stock(2)).toBe(940);
-  // El grupo anterior queda afuera; el que escanea arranca de cero.
-  expect((await c.get('/api/cliente/cuenta')).cuerpo.error).toBe('reescanear');
-  expect((await pedir(c, 1, 1)).estado).toBe(401);
-  expect((await (await cliente(1)).get('/api/cliente/cuenta')).cuerpo.cuenta).toBeNull();
+  // Cobrada la cuenta, el proximo pedido del Posto arranca de cero.
+  expect(await cuentaDe(c)).toBeNull();
+  expect((await pedir(c, 1, 1)).estado).toBe(200);
+  expect((await cuentaDe(c)).total).toBe(1000);
 });
 
 test('dos pedidos simultaneos por la ultima unidad: entra uno solo', async () => {
   await enBar((db) => db.update(insumos).set({ cantidad: 1 }).where(eq(insumos.id, 1)).run());
-  const [a, b] = [await cliente(1), await cliente(2)];
+  const [a, b] = [await mesa(1), await mesa(2)];
   const r = await Promise.all([pedir(a, 1, 1), pedir(b, 1, 1)]);
   expect(r.map((x) => x.estado).sort()).toEqual([200, 409]);
   expect(r.find((x) => x.estado === 409)!.cuerpo).toMatchObject({ error: 'sin_stock', productos: [{ id: 1, nombre: 'Cerveza' }] });
   expect(await stock(1)).toBe(0);
   expect((await enBar((db) => db.select().from(cuentas).all())).length).toBe(1);
-  expect((await a.get('/api/cliente/carta')).cuerpo.categorias[0].productos).toMatchObject([
+  expect((await a.get('/api/mozo/carta')).cuerpo.categorias[0].productos).toMatchObject([
     { nombre: 'Cerveza', agotado: true }, { nombre: 'Gin tonic', agotado: false }]);
 });
 
 test('recetas cruzadas simultaneas no se traban', async () => {
   await enBar((db) => db.insert(recetas).values([{ productoId: 1, insumoId: 2, cantidad: 1 }, { productoId: 2, insumoId: 1, cantidad: 1 }]).run());
-  const cs = await Promise.all([1, 2, 3].map(cliente));
+  const cs = await Promise.all([1, 2, 3].map(mesa));
   const r = await Promise.all(cs.flatMap((c) => [pedir(c, 1, 1), pedir(c, 2, 1)]));
   expect(r.every((x) => x.estado === 200)).toBe(true);
   expect(await stock(1)).toBe(4);
@@ -47,12 +47,12 @@ test('recetas cruzadas simultaneas no se traban', async () => {
 });
 
 test('el mismo envio repetido, aun a la vez, crea un solo pedido', async () => {
-  const c = await cliente(1);
+  const c = await mesa(1);
   const clave = crypto.randomUUID();
   const r = await Promise.all([pedir(c, 1, 1, clave), pedir(c, 1, 1, clave), pedir(c, 1, 1, clave)]);
   expect(new Set(r.map((x) => x.cuerpo.id)).size).toBe(1);
   expect(await stock(1)).toBe(9);
-  expect((await pedir(await cliente(2), 1, 1, clave)).estado).toBe(409);
+  expect((await pedir(await mesa(2), 1, 1, clave)).estado).toBe(409);
   expect(await stock(1)).toBe(9);
 });
 
@@ -61,11 +61,11 @@ const limpiarMinuto = () => enBar((db) => db.update(pedidos).set({ creadoEn: new
 test('pedido contra cobro a la vez: nunca queda un pedido en una cuenta cerrada ni sin cobrar', async () => {
   const mozo = await personal('mozo');
   for (let i = 0; i < 15; i++) {
-    const c = await cliente(1);
+    const c = await mesa(1);
     const p = await pedir(c, 2, 1);
     expect(p.estado).toBe(200);
     const [nuevo, cobrado] = await Promise.all([pedir(c, 1, 1), mozo.post(`/api/pedidos/${p.cuerpo.id}/cobrar`, cobro(2500))]);
-    expect([[200, 409], [401, 200]]).toContainEqual([nuevo.estado, cobrado.estado]);
+    expect([[200, 409], [200, 200]]).toContainEqual([nuevo.estado, cobrado.estado]);
     if (cobrado.estado === 409) {
       await mozo.post(`/api/pedidos/${p.cuerpo.id}/atender`);
       expect((await mozo.post(`/api/pedidos/${nuevo.cuerpo.id}/cobrar`, cobro(3500))).estado).toBe(200);
@@ -77,7 +77,7 @@ test('pedido contra cobro a la vez: nunca queda un pedido en una cuenta cerrada 
 });
 
 test('doble "Atendido" no cambia hora ni mozo', async () => {
-  const p = await pedir(await cliente(1), 1, 1);
+  const p = await pedir(await mesa(1), 1, 1);
   const mozo = await personal('mozo');
   const r = await Promise.all([1, 2].map(() => mozo.post(`/api/pedidos/${p.cuerpo.id}/atender`)));
   expect(r.map((x) => x.cuerpo.repetido).sort()).toEqual([false, true]);
@@ -87,7 +87,7 @@ test('doble "Atendido" no cambia hora ni mozo', async () => {
 });
 
 test('cobrar se rechaza con otros pendientes o total cambiado, sin tocar nada', async () => {
-  const c = await cliente(1);
+  const c = await mesa(1);
   const mozo = await personal('mozo');
   const p1 = await pedir(c, 1, 1);
   const p2 = await pedir(c, 1, 1);
@@ -102,11 +102,10 @@ test('cobrar se rechaza con otros pendientes o total cambiado, sin tocar nada', 
   await mozo.post(`/api/pedidos/${p1.cuerpo.id}/atender`);
   expect((await mozo.post(`/api/cuentas/${cuenta}/cobrar`, cobro(2000))).cuerpo.repetido).toBe(false);
   expect((await mozo.post(`/api/cuentas/${cuenta}/cobrar`, cobro(2000))).cuerpo.repetido).toBe(true);
-  expect(await enBar((db) => db.select().from(sesionesCliente).all())).toEqual([]);
 });
 
 test('cancelar devuelve el stock una sola vez y no se cobra', async () => {
-  const c = await cliente(1);
+  const c = await mesa(1);
   const admin = await personal('admin');
   const p = await pedir(c, 1, 3);
   expect(await stock(1)).toBe(7);
@@ -116,27 +115,19 @@ test('cancelar devuelve el stock una sola vez y no se cobra', async () => {
   await Promise.all([1, 2].map(() => admin.post(`/api/pedidos/${p.cuerpo.id}/cancelar`, { motivo: 'error de carga' })));
   expect(await stock(1)).toBe(10);
   expect((await enBar((db) => db.select().from(movimientosStock).all())).map((m) => [m.tipo, m.cantidad])).toEqual([['venta', -3], ['devolucion', 3]]);
-  expect((await c.get('/api/cliente/cuenta')).cuerpo.cuenta).toMatchObject({ total: 0, pedidos: [{ estado: 'cancelado' }] });
+  expect((await cuentaDe(c))).toMatchObject({ total: 0, pedidos: [{ estado: 'cancelado' }] });
   expect((await (await personal('mozo')).post(`/api/pedidos/${p.cuerpo.id}/atender`)).cuerpo.error).toBe('cancelado');
 });
 
-test('maximo 5 pedidos por minuto por Posto, aun desde varios celulares', async () => {
-  const [a, b] = [await cliente(1), await cliente(1)];
-  const r = await Promise.all([a, b, a, b, a, b, a].map((n) => pedir(n, 2, 1)));
-  expect(r.filter((x) => x.estado === 200).length).toBe(5);
-  expect(r.filter((x) => x.estado === 429).length).toBe(2);
-  expect((await pedir(await cliente(2), 2, 1)).estado).toBe(200);
-});
-
 test('rechaza cantidades invalidas y productos fuera de carta', async () => {
-  const c = await cliente(1);
+  const c = await mesa(1);
   for (const n of [0, -1, 1.5, 51]) expect((await pedir(c, 1, n)).estado).toBe(400);
   expect((await pedir(c, 999, 1)).cuerpo.error).toBe('no_disponible');
   expect(await enBar((db) => db.select().from(cuentas).all())).toEqual([]);
 });
 
 test('el resumen guardado de cada cuenta (total y pendientes) coincide siempre con sus pedidos', async () => {
-  const [c1, c2] = [await cliente(1), await cliente(2)];
+  const [c1, c2] = [await mesa(1), await mesa(2)];
   const mozo = await personal('mozo');
   const admin = await personal('admin');
   const coincide = async () => {
@@ -176,23 +167,20 @@ async function oir(n: Navegador, ruta: string) {
   return { ws, llegó };
 }
 
-test('avisos en vivo: el celular solo recibe lo de su Posto', async () => {
-  const [c1, c2] = [await cliente(1), await cliente(2)];
-  const mozo = await personal('mozo');
-  const oidos = [await oir(c1, '/api/cliente/eventos'), await oir(c2, '/api/cliente/eventos'), await oir(mozo, '/api/eventos')];
-  await pedir(c1, 1, 1);
+test('avisos en vivo: un pedido avisa a todas las pantallas del personal', async () => {
+  const c = await mesa(1);
+  const oidos = [await oir(await personal('barra'), '/api/eventos'), await oir(await personal('mozo'), '/api/eventos')];
+  await pedir(c, 1, 1);
   await new Promise((r) => setTimeout(r, 200));
-  const [uno, dos, m] = oidos.map((o) => o.llegó);
-  expect(uno).toContain('tickets');
-  expect(dos).toEqual([]);
-  expect(m).toContain('tickets');
-  expect(m).not.toContain('carta');
-  for (const o of oidos) o.ws.close();
+  for (const o of oidos) {
+    expect(o.llegó).toContain('tickets');
+    expect(o.llegó).not.toContain('carta');
+    o.ws.close();
+  }
 });
 
 test('avisos: sin sesion no conecta, y el latido se contesta', async () => {
   expect((await new Navegador().respuesta('GET', '/api/eventos', undefined, { upgrade: 'websocket' })).status).toBe(401);
-  expect((await new Navegador().respuesta('GET', '/api/cliente/eventos', undefined, { upgrade: 'websocket' })).status).toBe(401);
   const o = await oir(await personal('barra'), '/api/eventos');
   o.ws.send('ping');
   await new Promise((r) => setTimeout(r, 100));

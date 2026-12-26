@@ -8,7 +8,7 @@ import type { Consumo } from './consumo.ts';
 export type Env = {
   BAR: DurableObjectNamespace;
   ASSETS?: Fetcher;
-  /** Direccion publica: con ella se arman los QR. */
+  /** Direccion publica: queda anotada en los respaldos. */
   PUBLIC_URL: string;
   /** Clave del usuario admin que se crea la primera vez (secreto). */
   ADMIN_CLAVE_INICIAL?: string;

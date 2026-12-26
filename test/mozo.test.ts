@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
 import { pedidos, postos, usuarios } from '../src/worker/db/schema.ts';
-import { cliente, cobro, enBar, limpiar, pedir, personal, stock } from './ayuda.ts';
+import { cuentaDe, cobro, enBar, limpiar, Navegador, pedir, personal, stock, mesa } from './ayuda.ts';
 
 beforeEach(async () => {
   await limpiar();
@@ -11,16 +11,16 @@ beforeEach(async () => {
 const cargar = (n: Awaited<ReturnType<typeof personal>>, posto: number, productoId = 1, cantidad = 1) =>
   n.post(`/api/postos/${posto}/pedidos`, { clave: crypto.randomUUID(), items: [{ productoId, cantidad, nota: 'sin vaso' }] });
 
-test('el mozo carga un pedido para una mesa: llega a la barra, descuenta stock y suma a la cuenta del cliente', async () => {
+test('el mozo carga un pedido para una mesa: llega a la barra, descuenta stock y suma a la cuenta', async () => {
   const mozo = await personal('mozo');
-  const c = await cliente(2);
+  const c = await mesa(2);
   await pedir(c, 2, 1);
   const r = await cargar(mozo, 2, 1, 3);
   expect(r.estado).toBe(200);
   expect((await (await personal('barra')).get('/api/tickets')).cuerpo).toMatchObject([
     { posto: 2 }, { id: r.cuerpo.id, posto: 2, items: [{ nombre: 'Cerveza', cantidad: 3, nota: 'sin vaso' }] }]);
   expect(await stock(1)).toBe(7);
-  expect((await c.get('/api/cliente/cuenta')).cuerpo.cuenta.total).toBe(2500 + 3000);
+  expect((await cuentaDe(c)).total).toBe(2500 + 3000);
   const p = await enBar((db) => db.select({ por: usuarios.usuario }).from(pedidos).innerJoin(usuarios, eq(usuarios.id, pedidos.cargadoPor))
     .where(eq(pedidos.id, r.cuerpo.id)).get());
   expect(p!.por).toBe('mozo');
@@ -56,7 +56,7 @@ test('un pedido con 30 productos distintos entra entero (lotes de SQLite)', asyn
 
 test('solo el mozo carga pedidos; Posto inexistente o desactivado se rechaza', async () => {
   expect((await cargar(await personal('barra'), 1)).estado).toBe(403);
-  expect((await cargar(await cliente(1), 1)).estado).toBe(401);
+  expect((await cargar(new Navegador(), 1)).estado).toBe(401);
   const mozo = await personal('mozo');
   expect((await cargar(mozo, 77)).estado).toBe(404);
   await enBar((db) => db.update(postos).set({ activo: false }).where(eq(postos.numero, 3)).run());

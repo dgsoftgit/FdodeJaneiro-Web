@@ -48,7 +48,7 @@ export default function Gerencia() {
   const dinero = useDinero();
   const config = useConfig();
   const t = useAhora();
-  const conectado = useAvisos('/eventos', { tickets: ['tickets'], config: ['config', 'periodo'] });
+  const conectado = useAvisos({ tickets: ['tickets'], config: ['config', 'periodo'] });
   const hoy = fecha(ahora() - config.horaJornada * 3600_000);
   const [elegido, setElegido] = useState<{ desde: string; hasta: string } | null>(null);
   const { desde, hasta } = elegido ?? { desde: hoy, hasta: hoy };
@@ -84,7 +84,7 @@ export default function Gerencia() {
           <button className="suave" onClick={() => haceDias(7)}>7 días</button>
           <button className="suave" onClick={() => haceDias(30)}>30 días</button>
         </div>
-        <p className="tenue">Cada jornada empieza a las {config.horaJornada} h. Tiempo: desde que el cliente pide hasta "Atendido". Los cancelados no cuentan.</p>
+        <p className="tenue">Cada jornada empieza a las {config.horaJornada} h. Tiempo: desde que se carga el pedido hasta "Atendido". Los cancelados no cuentan.</p>
         <Aviso error={error} />
         {p && (
           <>

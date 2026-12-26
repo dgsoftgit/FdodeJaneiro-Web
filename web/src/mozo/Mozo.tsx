@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, duracion, enviar, ErrorApi, FORMAS_PAGO, type FormaPago, type Llamado, nombrePosto, PRIMER_MOSTRADOR, semaforo, useAhora, useAvisos, useConfig, useDinero, uuid, type Cuenta, type Ticket } from '../compartido/api.ts';
+import { api, duracion, enviar, ErrorApi, FORMAS_PAGO, type FormaPago, MESAS, nombrePosto, PRIMER_MOSTRADOR, semaforo, useAhora, useAvisos, useConfig, useDinero, uuid, type Cuenta, type Ticket } from '../compartido/api.ts';
 import { Anular, Aviso, DetallePedido, Encabezado, Modal, MoverCuenta } from '../compartido/ui.tsx';
-import { prepararTimbre, sonarTimbre } from './timbre.ts';
 
 type Resumen = { id: number; posto: number; total: number; pendientes: number };
 
@@ -11,13 +10,14 @@ export default function Mozo() {
   const config = useConfig();
   const t = useAhora();
   const qc = useQueryClient();
-  const conectado = useAvisos('/eventos', { tickets: ['tickets', 'cuentas', 'cuenta'], llamados: ['llamados'], config: ['config'] });
+  const conectado = useAvisos({ tickets: ['tickets', 'cuentas', 'cuenta'], config: ['config'] });
   const tickets = useQuery({ queryKey: ['tickets'], queryFn: () => api<Ticket[]>('/tickets') });
   const cuentas = useQuery({ queryKey: ['cuentas'], queryFn: () => api<Resumen[]>('/cuentas') });
   const [vista, setVista] = useState<'pendientes' | 'cuentas'>('pendientes');
   const [busca, setBusca] = useState('');
   const [cobro, setCobro] = useState<{ posto: number; pedidoId?: number } | null>(null);
-  const [nuevo, setNuevo] = useState(false);
+  // false: cerrado; null: abierto sin Posto elegido; numero: abierto en ese Posto.
+  const [nuevo, setNuevo] = useState<number | null | false>(false);
   const [corregir, setCorregir] = useState<Ticket | null>(null);
   const atender = useMutation({ mutationFn: (id: number) => enviar(`/pedidos/${id}/atender`), onSettled: () => qc.invalidateQueries() });
   const coincide = (posto: number) => !busca || String(posto) === busca;
@@ -45,9 +45,9 @@ export default function Mozo() {
             </button>
           )
           : <p className="tenue">El Posto {busca} no tiene cuenta abierta.</p>)}
-        <button className="grande" onClick={() => setNuevo(true)}>+ Nuevo pedido</button>
+        <button className="grande" onClick={() => setNuevo(null)}>+ Nuevo pedido</button>
+        {!busca && <MisPostos elegir={setNuevo} />}
         <Aviso error={tickets.error ?? cuentas.error ?? atender.error} />
-        <Llamados busca={busca} cobrar={(posto) => setCobro({ posto })} />
         {vista === 'pendientes' && (
           <>
             {tickets.data && !pend.length && <p className="tenue">Sin pedidos pendientes{busca && ` en el Posto ${busca}`}.</p>}
@@ -98,7 +98,7 @@ export default function Mozo() {
         <button className={vista === 'cuentas' ? '' : 'suave'} onClick={() => setVista('cuentas')}>Cuentas ({cuentas.data?.length ?? 0})</button>
       </nav>
       {cobro && <Cobro {...cobro} cerrar={() => setCobro(null)} />}
-      {nuevo && <NuevoPedido cerrar={() => setNuevo(false)} />}
+      {nuevo !== false && <NuevoPedido inicial={nuevo} cerrar={() => setNuevo(false)} verCuenta={(p) => { setNuevo(false); setCobro({ posto: p }); }} />}
       {corregir && (
         <Modal titulo={`Anular · ${nombrePosto(corregir.posto)}`} cerrar={() => setCorregir(null)}>
           <Anular p={corregir} listo={() => setCorregir(null)} />
@@ -200,12 +200,35 @@ type Carta = { categorias: { id: number; nombre: string; productos: Producto[] }
 const MOSTRADORES = [0, 1, 2, 3, 4].map((i) => PRIMER_MOSTRADOR + i);
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-/** Pedido cargado por el mozo: cliente sin celular, o venta en la barra (Postos de mostrador). */
-function NuevoPedido({ cerrar }: { cerrar: () => void }) {
+/** Botones con las mesas que este mozo suele atender: el sistema las aprende de lo que carga, entrega y cobra. */
+function MisPostos({ elegir }: { elegir: (posto: number) => void }) {
+  const mios = useQuery({ queryKey: ['mis-postos'], queryFn: () => api<number[]>('/mozo/postos') });
+  const cuentas = useQuery({ queryKey: ['cuentas'], queryFn: () => api<Resumen[]>('/cuentas') });
+  if (!mios.data?.length) return null;
+  return (
+    <section className="mis-postos" aria-label="Mis Postos">
+      <h3>Mis Postos</h3>
+      <div className="mapa">
+        {mios.data.map((n) => {
+          const c = cuentas.data?.find((x) => x.posto === n);
+          const estado = !c ? 'libre' : c.pendientes ? 'con pedidos pendientes' : 'cuenta abierta';
+          return (
+            <button key={n} type="button" className={`posto ${c ? (c.pendientes ? 'pendiente' : 'abierta') : ''}`} onClick={() => elegir(n)}
+              aria-label={`Nuevo pedido para el Posto ${n}, ${estado}`}><b>{n}</b></button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** Pedido cargado por el mozo: para una mesa, o venta en la barra (Postos de mostrador). */
+function NuevoPedido({ inicial, cerrar, verCuenta }: { inicial: number | null; cerrar: () => void; verCuenta: (posto: number) => void }) {
   const dinero = useDinero();
   const qc = useQueryClient();
   const carta = useQuery({ queryKey: ['carta-mozo'], queryFn: () => api<Carta>('/mozo/carta') });
-  const [posto, setPosto] = useState<number | null>(null);
+  const cuentas = useQuery({ queryKey: ['cuentas'], queryFn: () => api<Resumen[]>('/cuentas') });
+  const [posto, setPosto] = useState<number | null>(inicial);
   const [escrito, setEscrito] = useState('');
   const [busca, setBusca] = useState('');
   const [lineas, setLineas] = useState<Record<number, { cantidad: number; nota: string }>>({});
@@ -234,11 +257,12 @@ function NuevoPedido({ cerrar }: { cerrar: () => void }) {
     return (
       <Modal titulo="Nuevo pedido" cerrar={cerrar}>
         <p className="tenue">¿Para dónde es?</p>
-        <form className="fila" onSubmit={(e) => { e.preventDefault(); if (numero >= 1 && numero <= 500) setPosto(numero); }}>
-          <input inputMode="numeric" placeholder="Número de Posto (1 a 500)" aria-label="Número de Posto" autoFocus value={escrito}
+        <form className="fila" onSubmit={(e) => { e.preventDefault(); if (numero >= 1 && numero <= MESAS) setPosto(numero); }}>
+          <input inputMode="numeric" placeholder={`Número de Posto (1 a ${MESAS})`} aria-label="Número de Posto" autoFocus value={escrito}
             onChange={(e) => setEscrito(e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 3))} />
-          <button disabled={!(numero >= 1 && numero <= 500)}>Seguir</button>
+          <button disabled={!(numero >= 1 && numero <= MESAS)}>Seguir</button>
         </form>
+        <MisPostos elegir={setPosto} />
         <p className="tenue">O una venta en la barra, sin mesa:</p>
         <div className="acciones">
           {MOSTRADORES.map((n) => <button key={n} className="suave" onClick={() => setPosto(n)}>{nombrePosto(n)}</button>)}
@@ -247,10 +271,14 @@ function NuevoPedido({ cerrar }: { cerrar: () => void }) {
     );
   }
 
+  const abierta = cuentas.data?.find((c) => c.posto === posto);
   const filtro = sinTildes(busca.trim());
   return (
     <Modal titulo={`Nuevo pedido · ${nombrePosto(posto)}`} cerrar={cerrar}>
-      <button className="suave chico" onClick={() => setPosto(null)}>Cambiar Posto</button>
+      <div className="fila">
+        <button className="suave chico" onClick={() => setPosto(null)}>Cambiar Posto</button>
+        {abierta && <button className="suave chico" onClick={() => verCuenta(posto)}>Ver cuenta · {dinero(abierta.total)}</button>}
+      </div>
       <Aviso error={carta.error ?? enviarPedido.error} />
       <input placeholder="Buscar producto" aria-label="Buscar producto" value={busca} onChange={(e) => setBusca(e.target.value)} />
       {carta.data?.categorias.map((c) => {
@@ -285,49 +313,5 @@ function NuevoPedido({ cerrar }: { cerrar: () => void }) {
         </button>
       </div>
     </Modal>
-  );
-}
-
-/**
- * Mesas que llaman: arriba de todo, el más viejo primero. Suena y vibra cuando entra uno nuevo.
- * "Pide la cuenta" abre el cobro; el llamado se cierra solo al cobrar.
- */
-function Llamados({ busca, cobrar }: { busca: string; cobrar: (posto: number) => void }) {
-  const t = useAhora();
-  const config = useConfig();
-  const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ['llamados'], queryFn: () => api<Llamado[]>('/llamados') });
-  const atender = useMutation({ mutationFn: (id: number) => enviar(`/llamados/${id}/atender`), onSettled: () => qc.invalidateQueries({ queryKey: ['llamados'] }) });
-  const vistos = useRef<Set<number> | null>(null);
-  useEffect(prepararTimbre, []);
-  useEffect(() => {
-    if (!data) return;
-    // La primera carga no suena: solo lo que entra mientras la pantalla está abierta.
-    if (vistos.current && data.some((l) => !vistos.current!.has(l.id))) sonarTimbre();
-    vistos.current = new Set(data.map((l) => l.id));
-  }, [data]);
-  const lista = (data ?? []).filter((l) => !busca || String(l.posto) === busca);
-  if (!lista.length && !atender.error) return null;
-  return (
-    <section aria-label="Llamados de las mesas">
-      <Aviso error={atender.error} />
-      {lista.map((l) => {
-        const ms = t - Date.parse(l.creadoEn);
-        return (
-          <article className={`ticket llamado-mesa ${semaforo(ms, config)}`} key={l.id}>
-            <header>
-              <b>{nombrePosto(l.posto!)} · {l.tipo === 'mozo' ? 'Te llama' : 'Pide la cuenta'}</b>
-              <b className="crono">{duracion(ms)}</b>
-            </header>
-            {l.formaPago && <p>Paga con <b>{FORMAS_PAGO[l.formaPago]}</b></p>}
-            <div className="acciones">
-              {l.tipo === 'cuenta' && <button className="cobrar" onClick={() => cobrar(l.posto!)}>Cobrar</button>}
-              <button className={l.tipo === 'cuenta' ? 'suave' : ''} disabled={atender.isPending && atender.variables === l.id}
-                onClick={() => atender.mutate(l.id)}>{l.tipo === 'cuenta' ? 'Ya fui' : 'Voy / Atendido'}</button>
-            </div>
-          </article>
-        );
-      })}
-    </section>
   );
 }

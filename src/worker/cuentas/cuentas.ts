@@ -1,10 +1,10 @@
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Base, BaseOTx } from '../db/conexion.ts';
-import { cuentas, pagos, pedidos, postos, sesionesCliente } from '../db/schema.ts';
+import { cuentas, pagos, pedidos, postos } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
 import { pedidosDeCuenta } from '../pedidos/pedidos.ts';
 import { turnoParaUsar } from '../caja/caja.ts';
-import { cerrarLlamados } from '../llamados/llamados.ts';
+import { aprender } from '../pedidos/zonas.ts';
 import { recalcularCuenta, totalCuenta } from './resumen.ts';
 
 export { totalCuenta };
@@ -18,7 +18,7 @@ export function cuentaAbierta(db: BaseOTx, postoId: number) {
 
 export function cuentasAbiertas(db: BaseOTx) {
   // Usa el resumen guardado en cada cuenta (no recorre pedidos) y el indice de cuentas abiertas
-  // (no recorre las cuentas cerradas de noches anteriores ni los 505 Postos). Se ordena aca.
+  // (no recorre las cuentas cerradas de noches anteriores ni todos los Postos). Se ordena aca.
   return db.all<{ id: number; posto: number; abiertaEn: number; total: number; pendientes: number }>(sql`
     select cuentas.id, postos.numero as posto, cuentas.abierta_en as abiertaEn, cuentas.total_centavos as total, cuentas.pendientes
     from cuentas indexed by una_cuenta_abierta_por_posto join postos on postos.id = cuentas.posto_id
@@ -70,18 +70,17 @@ export function cobrar(db: Base, cuentaId: number, mozoId: number, totalEsperado
         cuentaId, turnoId, forma: p.forma, montoCentavos: p.monto, recibidoCentavos: p.forma === 'efectivo' ? (p.recibido ?? null) : null, usuarioId: mozoId,
       }))).run();
     }
-    cerrarLlamados(tx, cuenta.postoId, 'cobrado', mozoId);
-    tx.delete(sesionesCliente).where(eq(sesionesCliente.postoId, cuenta.postoId)).run();
+    aprender(tx, mozoId, cuenta.postoId);
     return { postoId: cuenta.postoId, repetido: false };
   });
 }
 
 /**
  * Mueve la cuenta abierta de un Posto a otro. Si el destino esta libre, la cuenta se muda;
- * si ya tiene cuenta abierta, se unen (los pedidos pasan a la del destino). Los celulares del origen
- * tienen que volver a escanear. Los pedidos pendientes se mudan con la cuenta.
+ * si ya tiene cuenta abierta, se unen (los pedidos pasan a la del destino).
+ * Los pedidos pendientes se mudan con la cuenta.
  */
-export function moverCuenta(db: Base, origen: number, destino: number, usuarioId: number) {
+export function moverCuenta(db: Base, origen: number, destino: number) {
   if (origen === destino) throw new ErrorNegocio(400, 'mismo_posto', 'Elegí un Posto distinto.');
   return db.transaction((tx) => {
     const ps = tx.select().from(postos).where(inArray(postos.numero, [origen, destino])).all();
@@ -101,9 +100,6 @@ export function moverCuenta(db: Base, origen: number, destino: number, usuarioId
     } else {
       tx.update(cuentas).set({ postoId: a.id }).where(eq(cuentas.id, cuentaDe)).run();
     }
-    // Los celulares del origen quedan afuera: sus llamados se cierran (desde la mesa nueva se llama de nuevo).
-    cerrarLlamados(tx, de.id, 'movido', usuarioId);
-    tx.delete(sesionesCliente).where(eq(sesionesCliente.postoId, de.id)).run();
-    return { unida: !!cuentaA, origenId: de.id, destinoId: a.id };
+    return { unida: !!cuentaA };
   });
 }

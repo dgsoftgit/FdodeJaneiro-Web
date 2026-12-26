@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest';
 import { hashClave } from '../src/worker/auth/claves.ts';
 import { categorias, insumos, productos, recetas, usuarios } from '../src/worker/db/schema.ts';
-import { cliente, enBar, limpiar, personal } from './ayuda.ts';
+import { enBar, limpiar, personal, mesa } from './ayuda.ts';
 
 let hash: string;
 beforeEach(async () => {
@@ -19,10 +19,10 @@ beforeEach(async () => {
 const pedido = (items: [number, number][]) => ({ clave: crypto.randomUUID(), items: items.map(([productoId, cantidad]) => ({ productoId, cantidad })) });
 
 test('un pedido mixto sale en la barra con la bebida y en la cocina con la comida; el mozo ve todo', async () => {
-  const c = await cliente(1);
-  const mixto = (await c.post('/api/cliente/pedidos', pedido([[1, 2], [3, 1]]))).cuerpo.id;
-  const soloComida = (await c.post('/api/cliente/pedidos', pedido([[3, 2]]))).cuerpo.id;
-  const soloBebida = (await c.post('/api/cliente/pedidos', pedido([[2, 1]]))).cuerpo.id;
+  const c = await mesa(1);
+  const mixto = (await c.post('/api/postos/1/pedidos', pedido([[1, 2], [3, 1]]))).cuerpo.id;
+  const soloComida = (await c.post('/api/postos/1/pedidos', pedido([[3, 2]]))).cuerpo.id;
+  const soloBebida = (await c.post('/api/postos/1/pedidos', pedido([[2, 1]]))).cuerpo.id;
 
   const cocina = await personal('cocina');
   expect((await cocina.get('/api/tickets?sector=cocina')).cuerpo).toMatchObject([
@@ -42,8 +42,8 @@ test('un pedido mixto sale en la barra con la bebida y en la cocina con la comid
 });
 
 test('la cocina solo mira: no atiende ni cobra; el admin elige el sector de cada categoria', async () => {
-  const c = await cliente(1);
-  const id = (await c.post('/api/cliente/pedidos', pedido([[3, 1]]))).cuerpo.id;
+  const c = await mesa(1);
+  const id = (await c.post('/api/postos/1/pedidos', pedido([[3, 1]]))).cuerpo.id;
   const cocina = await personal('cocina');
   expect((await cocina.post(`/api/pedidos/${id}/atender`)).estado).toBe(403);
   expect((await cocina.get('/api/cuentas')).estado).toBe(403);

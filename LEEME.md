@@ -1,6 +1,6 @@
 # FdodeJaneiro Web
 
-El sistema del bar FdodeJaneiro (pedidos por QR en los Postos 1–500, barra, cocina, mozo, caja, admin y gerencia) en internet,
+El sistema del bar FdodeJaneiro (200 Postos con pedidos que carga el mozo, barra, cocina, mozo, caja, admin y gerencia) en internet,
 sobre el plan gratis de Cloudflare. Es un proyecto aparte del sistema local: no comparten nada.
 
 Dirección: https://fdodejaneiro-bar.dgsoftpy.workers.dev
@@ -23,7 +23,13 @@ Dirección: https://fdodejaneiro-bar.dgsoftpy.workers.dev
 | `ADMIN_CLAVE=... npm run respaldo` | Bajar un respaldo completo a `respaldos/` |
 | `node scripts/exportar-carta-local.ts` | Leer (solo lectura) la carta del sistema local a `datos/carta-local.json` |
 | `ADMIN_CLAVE=... node scripts/importar-carta.ts` | Subir esa carta (una sola vez: si ya hay carta, se rechaza) |
-| `SIM_CLAVE=... npm run simular -- --mesas 500 --segundos 600` | Simular una noche contra `wrangler dev` y medir el consumo |
+| `SIM_CLAVE=... npm run simular -- --mesas 200 --mozos 8 --segundos 100` | Simular una noche contra `wrangler dev` y medir el consumo |
+
+## Postos
+Mesas 1 a 200 y mostradores 501 a 505. La cantidad de mesas está en `MESAS` (`src/worker/db/seed.ts` y `web/src/compartido/api.ts`).
+El pedido por QR se dio de baja: los pedidos los carga el mozo. Las mesas 201 a 500 quedaron desactivadas, con su historial.
+
+**Mis Postos**: el sistema aprende qué mesas atiende cada mozo (al cargar, entregar o cobrar) y le muestra hasta 12 botones para cargar el pedido directo. Lo aprendido pierde la mitad de su peso cada 12 horas (`src/worker/pedidos/zonas.ts`).
 
 ## Fotos de la carta
 Se ponen en `productos img/` con el nombre exacto del producto y se publica (`npm run deploy`).

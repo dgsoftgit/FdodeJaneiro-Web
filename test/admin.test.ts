@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
 import { Imagenes } from '../src/worker/carta/imagenes.ts';
-import { cuentas, insumos, movimientosStock, pedidoItems, pedidos, postos, usuarios } from '../src/worker/db/schema.ts';
+import { cuentas, insumos, movimientosStock, pedidoItems, pedidos, usuarios } from '../src/worker/db/schema.ts';
 import { periodo } from '../src/worker/metricas/rutas.ts';
-import { cliente, enBar, limpiar, Navegador, pedir, personal, stock } from './ayuda.ts';
+import { cuentaDe, enBar, limpiar, Navegador, pedir, personal, stock, mesa } from './ayuda.ts';
 
 beforeEach(limpiar);
 
@@ -11,7 +11,7 @@ test('todo lo de administracion exige rol admin', async () => {
   const rutas = [['GET', 'carta'], ['POST', 'categorias'], ['PUT', 'categorias/1'], ['DELETE', 'categorias/1'], ['POST', 'productos'],
     ['PUT', 'productos/1'], ['GET', 'insumos'], ['POST', 'insumos'], ['PUT', 'insumos/1'], ['GET', 'insumos/1/movimientos'],
     ['POST', 'insumos/1/movimientos'], ['GET', 'usuarios'], ['POST', 'usuarios'], ['PUT', 'usuarios/1'], ['GET', 'postos'],
-    ['PUT', 'postos/1'], ['POST', 'postos/regenerar'], ['GET', 'qr?desde=1&hasta=3'], ['PUT', 'config'],
+    ['PUT', 'postos/1'], ['PUT', 'config'],
     ['GET', 'respaldo'], ['POST', 'importar-carta'], ['GET', 'facturacion']] as const;
   const sinSesion = new Navegador();
   const otros = [await personal('mozo'), await personal('barra'), await personal('gerencia')];
@@ -33,21 +33,21 @@ test('producto simple crea su insumo; la receta es obligatoria; el precio viejo 
   const p = await a.post('/api/admin/productos', { ...base, simple: true });
   expect(p.estado).toBe(200);
   const agua = (await a.get('/api/admin/insumos')).cuerpo.find((i: { nombre: string }) => i.nombre === 'Agua');
-  const c = await cliente(1);
+  const c = await mesa(1);
   expect((await pedir(c, p.cuerpo.id, 1)).cuerpo.error).toBe('sin_stock');
   await a.post(`/api/admin/insumos/${agua.id}/movimientos`, { tipo: 'ingreso', cantidad: 2 });
   expect((await pedir(c, p.cuerpo.id, 1)).estado).toBe(200);
   await a.put(`/api/admin/productos/${p.cuerpo.id}`, { ...base, precioCentavos: 900, receta: [{ insumoId: agua.id, cantidad: 1 }] });
-  expect((await c.get('/api/cliente/cuenta')).cuerpo.cuenta.total).toBe(500);
+  expect((await cuentaDe(c)).total).toBe(500);
   expect((await a.delete('/api/admin/categorias/1')).cuerpo.error).toBe('en_uso');
 });
 
-test('la carta del cliente se actualiza al cambiar un producto (no queda en la cache)', async () => {
+test('la carta del mozo se actualiza al cambiar un producto (no queda en la cache)', async () => {
   const a = await personal('admin');
-  const c = await cliente(1);
-  expect((await c.get('/api/cliente/carta')).cuerpo.categorias[0].productos.map((p: { nombre: string }) => p.nombre)).toEqual(['Cerveza', 'Gin tonic']);
+  const c = await mesa(1);
+  expect((await c.get('/api/mozo/carta')).cuerpo.categorias[0].productos.map((p: { nombre: string }) => p.nombre)).toEqual(['Cerveza', 'Gin tonic']);
   await a.put('/api/admin/productos/2', { categoriaId: 1, nombre: 'Gin tonic', precioCentavos: 2500, activo: false, receta: [{ insumoId: 2, cantidad: 60 }] });
-  expect((await c.get('/api/cliente/carta')).cuerpo.categorias[0].productos.map((p: { nombre: string }) => p.nombre)).toEqual(['Cerveza']);
+  expect((await c.get('/api/mozo/carta')).cuerpo.categorias[0].productos.map((p: { nombre: string }) => p.nombre)).toEqual(['Cerveza']);
 });
 
 test('ingreso, merma y ajuste dejan historial que suma', async () => {
@@ -79,22 +79,14 @@ test('usuarios: alta, cambio de clave corta sesiones, admin no se bloquea solo',
   expect(JSON.stringify((await a.get('/api/admin/usuarios')).cuerpo)).not.toContain('claveHash');
 });
 
-test('QR: regenerar corta sesiones y anula el viejo; desactivar impide entrar', async () => {
+test('desactivar un Posto impide cargarle pedidos; activarlo lo devuelve', async () => {
   const a = await personal('admin');
-  const c = await cliente(1);
-  const otro = await cliente(2);
-  const viejo = (await a.get('/api/admin/qr?desde=1&hasta=2')).cuerpo;
-  expect(viejo.map((q: { numero: number }) => q.numero)).toEqual([1, 2]);
-  expect(viejo[0].svg).toContain('<svg');
-  await a.post('/api/admin/postos/regenerar', { ids: [1] });
-  expect((await c.get('/api/cliente/carta')).estado).toBe(401);
-  expect((await otro.get('/api/cliente/carta')).estado).toBe(200);
-  expect((await new Navegador().post('/api/cliente/entrar', { token: 'qr-1' })).estado).toBe(404);
-  expect((await a.get('/api/admin/qr?desde=1&hasta=1')).cuerpo[0].svg).not.toBe(viejo[0].svg);
-  await a.put('/api/admin/postos/2', { activo: false });
-  expect((await otro.get('/api/cliente/carta')).estado).toBe(401);
-  expect((await new Navegador().post('/api/cliente/entrar', { token: 'qr-2' })).estado).toBe(404);
-  expect(await enBar((db) => db.select().from(postos).all().length)).toBe(3);
+  const m = await mesa(2);
+  expect((await a.put('/api/admin/postos/2', { activo: false })).estado).toBe(200);
+  expect((await pedir(m, 1, 1)).cuerpo.error).toBe('posto_inactivo');
+  expect((await a.put('/api/admin/postos/2', { activo: true })).estado).toBe(200);
+  expect((await pedir(m, 1, 1)).estado).toBe(200);
+  expect((await a.put('/api/admin/postos/999', { activo: true })).estado).toBe(404);
 });
 
 test('fotos: se vinculan por nombre, sin importar mayusculas ni espacios', () => {

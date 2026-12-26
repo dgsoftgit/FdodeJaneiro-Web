@@ -1,6 +1,6 @@
 /**
  * Respuestas ya calculadas (carta, tickets, configuracion) en la memoria del objeto.
- * Cuando avisa un cambio, 500 celulares y las pantallas piden lo mismo a la vez: se calcula una sola vez.
+ * Cuando avisa un cambio, todas las pantallas piden lo mismo a la vez: se calcula una sola vez.
  * Se vacia entera ante cualquier escritura (todo POST/PUT/DELETE): asi nunca queda un dato viejo.
  */
 export class Cache {

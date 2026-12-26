@@ -29,7 +29,7 @@ export class BarDO extends DurableObject<Env> {
     this.db = abrirBase(ctx.storage);
     this.avisos = new Avisos(ctx, this.cache);
     this.app = crearApp({ db: this.db, avisos: this.avisos, cache: this.cache, consumo: this.consumo, env });
-    // El latido de los celulares se contesta sin despertar al objeto.
+    // El latido de las pantallas se contesta sin despertar al objeto.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     ctx.blockConcurrencyWhile(async () => {
       migrar(ctx.storage);
@@ -58,7 +58,7 @@ export class BarDO extends DurableObject<Env> {
   }
 
   override webSocketMessage() {
-    // Los celulares no mandan nada salvo el latido (que se contesta solo).
+    // Las pantallas no mandan nada salvo el latido (que se contesta solo).
   }
 
   override webSocketClose(ws: WebSocket, code: number) {

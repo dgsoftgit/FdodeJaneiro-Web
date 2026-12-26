@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate } from 'react-router';
-import { api, enviar, nombrePosto, PRIMER_MOSTRADOR, useConfig, useDinero, type Item, type Pedido, type Usuario } from './api.ts';
+import { api, enviar, MESAS, nombrePosto, PRIMER_MOSTRADOR, useConfig, useDinero, type Item, type Pedido, type Usuario } from './api.ts';
 import icono from './icono.png';
 
 export const Aviso = ({ error }: { error: unknown }) => (error ? <p className="aviso" role="alert">{(error as Error).message}</p> : null);
@@ -140,7 +140,8 @@ export function MoverCuenta({ posto, listo }: { posto: number; listo: () => void
   const [escrito, setEscrito] = useState('');
   const cuentas = useQuery({ queryKey: ['cuentas'], queryFn: () => api<{ posto: number; total: number }[]>('/cuentas'), enabled: abierto });
   const destino = Number(escrito);
-  const valido = destino >= 1 && destino <= 520 && destino !== posto;
+  const mostradores = [0, 1, 2, 3, 4].map((i) => PRIMER_MOSTRADOR + i).filter((n) => n !== posto);
+  const valido = destino !== posto && ((destino >= 1 && destino <= MESAS) || mostradores.includes(destino));
   const conCuenta = cuentas.data?.find((c) => c.posto === destino);
   const mover = useMutation({
     mutationFn: (d: number) => enviar<{ unida: boolean }>(`/postos/${posto}/mover`, { destino: d }),
@@ -148,11 +149,10 @@ export function MoverCuenta({ posto, listo }: { posto: number; listo: () => void
     onSettled: () => qc.invalidateQueries(),
   });
   if (!abierto) return <button className="suave" onClick={() => setAbierto(true)}>Mover a otro Posto…</button>;
-  const mostradores = [0, 1, 2, 3, 4].map((i) => PRIMER_MOSTRADOR + i).filter((n) => n !== posto);
   return (
     <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); if (valido) mover.mutate(destino); }}>
       <b>Mover la cuenta de {nombrePosto(posto)}</b>
-      <label>Al Posto número<input inputMode="numeric" autoFocus value={escrito} placeholder="1 a 500"
+      <label>Al Posto número<input inputMode="numeric" autoFocus value={escrito} placeholder={`1 a ${MESAS}`}
         onChange={(e) => setEscrito(e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 3))} /></label>
       <div className="acciones">{mostradores.map((n) => <button type="button" key={n} className="suave chico" onClick={() => setEscrito(String(n))}>{nombrePosto(n)}</button>)}</div>
       {valido && (
@@ -160,7 +160,6 @@ export function MoverCuenta({ posto, listo }: { posto: number; listo: () => void
           {conCuenta
             ? `${nombrePosto(destino)} ya tiene una cuenta abierta (${dinero(conCuenta.total)}): las dos cuentas se van a UNIR en una sola.`
             : `${nombrePosto(destino)} está libre: la cuenta se muda completa.`}
-          {' '}Los celulares de {nombrePosto(posto)} tendrán que volver a escanear el QR.
         </p>
       )}
       <Aviso error={mover.error} />

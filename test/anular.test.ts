@@ -2,14 +2,14 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
 import { anulaciones, movimientosStock, pedidos } from '../src/worker/db/schema.ts';
 import { periodo } from '../src/worker/metricas/rutas.ts';
-import { cliente, cobro, enBar, limpiar, personal, stock } from './ayuda.ts';
+import { cuentaDe, cobro, enBar, limpiar, personal, stock, mesa } from './ayuda.ts';
 
 beforeEach(limpiar);
 
-/** Cliente del Posto 1 pide 3 cervezas y 2 gin tonic. */
+/** El Posto 1 pide 3 cervezas y 2 gin tonic. */
 async function pedidoMixto() {
-  const c = await cliente(1);
-  const r = await c.post('/api/cliente/pedidos', { clave: crypto.randomUUID(), items: [{ productoId: 1, cantidad: 3 }, { productoId: 2, cantidad: 2 }] });
+  const c = await mesa(1);
+  const r = await c.post('/api/postos/1/pedidos', { clave: crypto.randomUUID(), items: [{ productoId: 1, cantidad: 3 }, { productoId: 2, cantidad: 2 }] });
   const mozo = await personal('mozo');
   const cuenta = (await mozo.get('/api/postos/1/cuenta')).cuerpo.cuenta;
   const items = cuenta.pedidos[0].items as { id: number; nombre: string }[];
@@ -24,7 +24,7 @@ test('el mozo anula una unidad de un pedido pendiente: baja la cuenta, vuelve el
   const r = await mozo.post(`/api/pedidos/${id}/anular`, { itemId: cerveza, unidades: 1, motivo: 'se cargó de más' });
   expect(r.cuerpo).toEqual({ cancelado: false });
   expect(await stock(1)).toBe(8);
-  const cuenta = (await c.get('/api/cliente/cuenta')).cuerpo.cuenta;
+  const cuenta = (await cuentaDe(c));
   expect(cuenta.total).toBe(2 * 1000 + 2 * 2500);
   expect(cuenta.pedidos[0].items).toMatchObject([{ nombre: 'Cerveza', cantidad: 2, anuladas: 1 }, { nombre: 'Gin tonic', cantidad: 2, anuladas: 0 }]);
   expect((await mozo.get('/api/tickets')).cuerpo[0].items).toMatchObject([{ cantidad: 2 }, { cantidad: 2 }]);

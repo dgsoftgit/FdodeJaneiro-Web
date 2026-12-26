@@ -2,18 +2,19 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
 import { claveCorrecta, hashClave } from '../src/worker/auth/claves.ts';
 import { crearAdminInicial, sembrar } from '../src/worker/db/seed.ts';
-import { postos, usuarios } from '../src/worker/db/schema.ts';
+import { MIGRACIONES } from '../src/worker/db/migraciones.ts';
+import { cuentas, postos, usuarios } from '../src/worker/db/schema.ts';
 import { cobro, enBar, limpiar, Navegador, personal } from './ayuda.ts';
 
 beforeEach(limpiar);
 
-test('seed repetible: no duplica ni cambia los QR; el admin inicial se crea una sola vez', async () => {
+test('seed repetible: no duplica Postos; el admin inicial se crea una sola vez', async () => {
   await enBar((db, bar) => { bar.sqlCrudo.exec('delete from postos'); bar.sqlCrudo.exec('delete from turnos_caja'); });
   await enBar((db) => sembrar(db));
   const antes = await enBar((db) => db.select().from(postos).orderBy(postos.id).all());
   await enBar((db) => sembrar(db));
   expect(await enBar((db) => db.select().from(postos).orderBy(postos.id).all())).toEqual(antes);
-  expect(antes.length).toBe(505); // 500 mesas + 5 de mostrador
+  expect(antes.length).toBe(205); // 200 mesas + 5 de mostrador
 
   // Ya hay usuarios: no crea otro admin.
   expect(await enBar((db) => crearAdminInicial(db, 'clave-nueva-123'))).toBe(false);
@@ -21,6 +22,32 @@ test('seed repetible: no duplica ni cambia los QR; el admin inicial se crea una 
   expect(await enBar((db) => crearAdminInicial(db, undefined))).toBe(false);
   expect(await enBar((db) => crearAdminInicial(db, 'clave-nueva-123'))).toBe(true);
   expect((await new Navegador().post('/api/login', { usuario: 'admin', clave: 'clave-nueva-123' })).estado).toBe(200);
+});
+
+test('al pasar de 500 a 200 Postos: 201 a 500 quedan de baja sin perder lo que tenian', async () => {
+  await enBar((db, bar) => {
+    db.insert(postos).values([200, 201, 300, 500, 501].map((n) => ({ numero: n, token: `qr-${n}` }))).run();
+    // Un Posto dado de baja con una cuenta sin cobrar.
+    db.insert(cuentas).values({ postoId: db.select().from(postos).where(eq(postos.numero, 300)).get()!.id }).run();
+    for (const paso of MIGRACIONES.find((m) => m.nombre === '0001_200_postos_sin_qr')!.pasos) bar.sqlCrudo.exec(paso);
+  });
+  const estado = await enBar((db) => db.select().from(postos).orderBy(postos.numero).all());
+  expect(estado.map((p) => [p.numero, p.activo])).toEqual(
+    [[1, true], [2, true], [3, true], [200, true], [201, false], [300, false], [500, false], [501, true]]);
+
+  // El mapa solo muestra los de baja que todavia tienen algo por cobrar; no se pueden reactivar ni cargarles pedidos.
+  const admin = await personal('admin');
+  const mapa = (await admin.get('/api/admin/postos')).cuerpo as { id: number; numero: number }[];
+  expect(mapa.map((p) => p.numero)).toEqual([1, 2, 3, 200, 300, 501]);
+  const id = mapa.find((p) => p.numero === 300)!.id;
+  expect((await admin.put(`/api/admin/postos/${id}`, { activo: true })).cuerpo.error).toBe('posto_de_baja');
+  const mozo = await personal('mozo');
+  const pedido = () => ({ clave: crypto.randomUUID(), items: [{ productoId: 1, cantidad: 1 }] });
+  expect((await mozo.post('/api/postos/300/pedidos', pedido())).cuerpo.error).toBe('posto_inactivo');
+  expect((await mozo.post('/api/postos/200/pedidos', pedido())).estado).toBe(200);
+  // Lo que quedo abierto se cobra igual.
+  const cuenta = (await mozo.get('/api/postos/300/cuenta')).cuerpo.cuenta;
+  expect((await mozo.post(`/api/cuentas/${cuenta.id}/cobrar`, cobro(0))).estado).toBe(200);
 });
 
 test('claves: PBKDF2 con sal, distinta cada vez', async () => {
@@ -71,7 +98,8 @@ test('desactivar un usuario corta su sesion', async () => {
 test('permisos por rol', async () => {
   const anonimo = new Navegador();
   for (const r of ['/api/tickets', '/api/cuentas', '/api/postos/1/cuenta']) expect((await anonimo.get(r)).estado).toBe(401);
-  expect((await anonimo.get('/api/cliente/carta')).cuerpo.error).toBe('reescanear');
+  // El pedido por QR se dio de baja: esas rutas ya no existen.
+  expect((await anonimo.get('/api/cliente/carta')).estado).toBe(404);
   const barra = await personal('barra');
   expect((await barra.get('/api/tickets')).estado).toBe(200);
   expect((await barra.get('/api/cuentas')).estado).toBe(403);
@@ -81,7 +109,7 @@ test('permisos por rol', async () => {
     expect((await n.post('/api/cuentas/1/cobrar', cobro(0))).estado).toBe(403);
   }
   expect((await (await personal('mozo')).post('/api/pedidos/1/cancelar', { motivo: 'error' })).estado).toBe(403);
-  expect((await anonimo.post('/api/cliente/entrar', { token: 'inventado' })).estado).toBe(404);
+  expect((await anonimo.post('/api/cliente/entrar', { token: 'qr-1' })).estado).toBe(404);
   expect((await anonimo.get('/api/no-existe')).estado).toBe(404);
 });
 

@@ -3,11 +3,14 @@ import type { Base } from './conexion.ts';
 import { enLotes, filasPorLote } from './lotes.ts';
 import { configuracion, datosFiscales, postos, usuarios } from './schema.ts';
 
-/** 1 a 500: mesas. 501 a 505: mostrador. */
-export const NUMEROS_POSTOS = [...Array.from({ length: 500 }, (_, i) => i + 1), 501, 502, 503, 504, 505];
+/** Mesas: Postos 1 a 200. Al cambiarlo, cambiar tambien `MESAS` en web/src/compartido/api.ts. */
+export const MESAS = 200;
+/** 501 a 505: mostrador (ventas en la barra, sin mesa). */
+export const PRIMER_MOSTRADOR = 501;
+export const NUMEROS_POSTOS = [...Array.from({ length: MESAS }, (_, i) => i + 1), ...Array.from({ length: 5 }, (_, i) => PRIMER_MOSTRADOR + i)];
 
 /**
- * Lo minimo para arrancar. Se puede repetir: solo agrega lo que falta y no cambia los QR existentes.
+ * Lo minimo para arrancar. Se puede repetir: solo agrega lo que falta y no cambia lo existente.
  * La carta no se siembra: se importa del sistema local (Admin) o se carga a mano.
  */
 export function sembrar(db: Base) {

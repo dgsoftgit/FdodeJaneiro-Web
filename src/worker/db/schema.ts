@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, customType, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { check, customType, index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 // Misma base que el sistema local (PostgreSQL), pasada a SQLite dentro del Durable Object.
 const id = () => integer().primaryKey({ autoIncrement: true });
@@ -41,13 +41,22 @@ export const intentos = sqliteTable('intentos', {
 
 export const postos = sqliteTable('postos', {
   id: id(),
-  /** 1 a 500: mesas con QR. 501 a 520: Postos de mostrador (ventas en la barra, sin mesa). */
+  /** 1 a 200: mesas. 201 a 500: dadas de baja. 501 a 520: Postos de mostrador (ventas en la barra, sin mesa). */
   numero: integer().notNull().unique(),
+  /** Sin uso desde que se dio de baja el pedido por QR; se conserva para no rehacer la tabla. */
   token: text().notNull().unique(),
   activo: booleano().notNull().default(true),
 }, (t) => [check('postos_numero_rango', sql`${t.numero} between 1 and 520`)]);
 
-/** Sesion del celular de un cliente. Se borra al cobrar la cuenta del Posto. */
+/** Que mesas atiende cada mozo, aprendido de lo que hace (ver pedidos/zonas.ts). `puntos` vale a la hora `ultimo` y baja con el tiempo. */
+export const mozoPostos = sqliteTable('mozo_postos', {
+  usuarioId: integer('usuario_id').notNull().references(() => usuarios.id),
+  postoId: integer('posto_id').notNull().references(() => postos.id),
+  puntos: real().notNull(),
+  ultimo: fecha('ultimo').notNull(),
+}, (t) => [primaryKey({ columns: [t.usuarioId, t.postoId] })]);
+
+/** Sin uso: sesiones de los celulares, de cuando se pedia por QR. */
 export const sesionesCliente = sqliteTable('sesiones_cliente', {
   tokenHash: text('token_hash').primaryKey(),
   postoId: integer('posto_id').notNull().references(() => postos.id),
@@ -117,7 +126,7 @@ export const pagos = sqliteTable('pagos', {
   check('pagos_recibido', sql`${t.recibidoCentavos} is null or (${t.forma} = 'efectivo' and ${t.recibidoCentavos} >= ${t.montoCentavos})`),
 ]);
 
-/** El cliente llama al mozo desde el celular: para algo cualquiera o para pagar. */
+/** Sin uso: historial de llamados al mozo desde el celular, de cuando se pedia por QR. */
 export const llamados = sqliteTable('llamados', {
   id: id(),
   postoId: integer('posto_id').notNull().references(() => postos.id),
@@ -144,7 +153,7 @@ export const pedidos = sqliteTable('pedidos', {
   atendidoPor: integer('atendido_por').references(() => usuarios.id),
   motivoCancelacion: text('motivo_cancelacion'),
   canceladoPor: integer('cancelado_por').references(() => usuarios.id),
-  /** Mozo que cargo el pedido; null si lo pidio el cliente con el QR. */
+  /** Mozo que cargo el pedido; null en los pedidos viejos hechos por QR. */
   cargadoPor: integer('cargado_por').references(() => usuarios.id),
   clave: text().notNull().unique(),
 }, (t) => [

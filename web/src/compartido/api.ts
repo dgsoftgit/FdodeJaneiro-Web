@@ -44,7 +44,7 @@ const AGRUPAR_MS = 700;
  * Cada mensaje es solo el nombre del tema ("tickets", "carta"...). Un latido cada 50 s detecta conexiones muertas
  * (pasa mucho en los celulares con datos moviles).
  */
-export function useAvisos(ruta: '/eventos' | '/cliente/eventos', temas: Record<string, string[]>) {
+export function useAvisos(temas: Record<string, string[]>) {
   const qc = useQueryClient();
   const [conectado, setConectado] = useState(true);
   useEffect(() => {
@@ -60,7 +60,7 @@ export function useAvisos(ruta: '/eventos' | '/cliente/eventos', temas: Record<s
 
     const abrir = () => {
       clearTimeout(espera);
-      const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api${ruta}`;
+      const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/eventos`;
       const este = new WebSocket(url);
       ws = este;
       este.onopen = () => {
@@ -76,23 +76,17 @@ export function useAvisos(ruta: '/eventos' | '/cliente/eventos', temas: Record<s
         const tema = String(e.data);
         const claves = temas[tema];
         if (!claves) return;
-        if (ruta === '/eventos') {
-          // Pantallas del personal: los avisos que llegan seguidos (hora pico) se juntan en una sola recarga.
-          if (pendientes.has(tema)) return;
-          pendientes.add(tema);
-          setTimeout(() => { pendientes.delete(tema); if (vivo) refrescar(claves); }, AGRUPAR_MS);
-          return;
-        }
-        // La carta cambia para todos los celulares a la vez: se reparte la recarga.
-        const demora = tema === 'carta' ? Math.random() * 2000 : 0;
-        setTimeout(() => vivo && refrescar(claves), demora);
+        // Los avisos que llegan seguidos (hora pico) se juntan en una sola recarga.
+        if (pendientes.has(tema)) return;
+        pendientes.add(tema);
+        setTimeout(() => { pendientes.delete(tema); if (vivo) refrescar(claves); }, AGRUPAR_MS);
       };
       este.onclose = () => {
         parar();
         if (!vivo || ws !== este) return;
         setConectado(false);
         // Rechazado (p. ej. sesion vencida) o se corto: el refresco muestra el motivo y se reintenta.
-        // Espera distinta para cada uno: si se reinicia el servidor, 500 celulares no vuelven en el mismo instante.
+        // Espera distinta para cada uno: si se reinicia el servidor, las pantallas no vuelven en el mismo instante.
         refrescar(todas);
         espera = setTimeout(abrir, 1000 + Math.random() * 3000);
       };
@@ -110,7 +104,7 @@ export function useAvisos(ruta: '/eventos' | '/cliente/eventos', temas: Record<s
       document.removeEventListener('visibilitychange', alVolver);
       ws?.close();
     };
-  }, [ruta, qc]);
+  }, [qc]);
   return conectado;
 }
 
@@ -163,12 +157,11 @@ export type Pedido = {
 export type Cuenta = { id: number; abiertaEn: string; total: number; pedidos: Pedido[] };
 export type Usuario = { id: number; usuario: string; nombre: string; rol: 'admin' | 'gerencia' | 'mozo' | 'barra' | 'cocina' | 'cajero' };
 
-/** 1 a 500 son mesas; 501 en adelante, Postos de mostrador (ventas en la barra, sin mesa). */
+/** Mesas: Postos 1 a 200. Al cambiarlo, cambiar tambien `MESAS` en src/worker/db/seed.ts. */
+export const MESAS = 200;
+/** 501 en adelante, Postos de mostrador (ventas en la barra, sin mesa). */
 export const PRIMER_MOSTRADOR = 501;
 export const nombrePosto = (n: number) => (n >= PRIMER_MOSTRADOR ? `Mostrador ${n - PRIMER_MOSTRADOR + 1}` : `Posto ${n}`);
-
-/** Llamado abierto desde la mesa. `posto` viene solo en la lista del mozo. */
-export type Llamado = { id: number; posto?: number; tipo: 'mozo' | 'cuenta'; formaPago: FormaPago | null; creadoEn: string };
 
 export type FormaPago = 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'qr';
 export const FORMAS_PAGO: Record<FormaPago, string> = {

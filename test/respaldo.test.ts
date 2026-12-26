@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { cliente, enBar, limpiar, pedir, personal } from './ayuda.ts';
+import { enBar, limpiar, pedir, personal, mesa } from './ayuda.ts';
 
 beforeEach(limpiar);
 
@@ -33,7 +33,7 @@ test('importar la carta del sistema local: una sola vez, con stock inicial regis
   expect((await admin.post('/api/admin/importar-carta', cartaLocal)).cuerpo).toEqual({ categorias: 2, productos: 2, insumos: 2 });
   expect((await admin.post('/api/admin/importar-carta', cartaLocal)).cuerpo.error).toBe('ya_hay_carta');
 
-  const carta = (await (await cliente(1)).get('/api/cliente/carta')).cuerpo.categorias;
+  const carta = (await (await mesa(1)).get('/api/mozo/carta')).cuerpo.categorias;
   expect(carta).toMatchObject([
     { nombre: 'Cervezas', productos: [{ id: 10, nombre: 'Munich Original 600', precioCentavos: 2500000, agotado: false }] },
     { nombre: 'Picadas, pizzas y más', productos: [{ id: 11, agotado: true }] },
@@ -57,7 +57,7 @@ test('importar rechaza datos mal formados sin tocar nada', async () => {
 });
 
 test('respaldo: trae todas las tablas con los datos, sin sesiones', async () => {
-  await pedir(await cliente(1), 1, 2);
+  await pedir(await mesa(1), 1, 2);
   const r = await (await personal('admin')).get('/api/admin/respaldo');
   expect(r.estado).toBe(200);
   expect(r.headers.get('content-disposition')).toMatch(/attachment; filename="fdodejaneiro-web-\d{4}-\d{2}-\d{2}\.json"/);
@@ -73,7 +73,7 @@ test('respaldo: trae todas las tablas con los datos, sin sesiones', async () => 
 test('consumo: cuenta pedidos y filas; solo admin y gerencia', async () => {
   const admin = await personal('admin');
   const antes = (await admin.get('/api/admin/consumo')).cuerpo;
-  await pedir(await cliente(1), 1, 1);
+  await pedir(await mesa(1), 1, 1);
   const despues = (await admin.get('/api/admin/consumo')).cuerpo;
   expect(despues.pedidos).toBeGreaterThan(antes.pedidos);
   expect(despues.filasEscritas).toBeGreaterThan(antes.filasEscritas);

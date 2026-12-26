@@ -26,7 +26,7 @@ function columnas(tickets: Ticket[], capacidad: number) {
 export default function Barra({ sector = 'barra' }: { sector?: 'barra' | 'cocina' }) {
   const config = useConfig();
   const t = useAhora();
-  const conectado = useAvisos('/eventos', { tickets: ['tickets'], config: ['config'] });
+  const conectado = useAvisos({ tickets: ['tickets'], config: ['config'] });
   const { data = [], error } = useQuery({ queryKey: ['tickets', sector], queryFn: () => api<Ticket[]>(`/tickets?sector=${sector}`), refetchInterval: 20_000 });
   const [pagina, setPagina] = useState(0);
   const [pantalla, setPantalla] = useState({ w: innerWidth, h: innerHeight });

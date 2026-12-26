@@ -1,14 +1,14 @@
-import { and, asc, between, desc, eq, inArray } from 'drizzle-orm';
-import QRCode from 'qrcode';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { hashClave, nuevoToken } from '../auth/claves.ts';
+import { hashClave } from '../auth/claves.ts';
 import { exigirRol } from '../auth/rutas.ts';
 import { cuerpo, type App, type Bar, type C } from '../contexto.ts';
 import type { Tx } from '../db/conexion.ts';
 import { enLotes } from '../db/lotes.ts';
 import {
-  categorias, configuracion, insumos, movimientosStock, postos, productos, recetas, sesiones, sesionesCliente, usuarios,
+  categorias, configuracion, insumos, movimientosStock, postos, productos, recetas, sesiones, usuarios,
 } from '../db/schema.ts';
+import { MESAS, PRIMER_MOSTRADOR } from '../db/seed.ts';
 import { ErrorNegocio } from '../errores.ts';
 import type { Imagenes } from '../carta/imagenes.ts';
 import { idDe } from '../pedidos/rutas.ts';
@@ -197,45 +197,28 @@ export function rutasAdmin(app: App, { db, avisos, env, imagenes }: Bar & { imag
     return c.json({ ok: true });
   });
 
-  // ---- Postos y QR
+  // ---- Postos
   app.get('/api/admin/postos', (c) => {
     admin(c);
-    return c.json(db.select({ id: postos.id, numero: postos.numero, activo: postos.activo }).from(postos).orderBy(asc(postos.numero)).all());
+    // Las mesas dadas de baja (201 a 500) solo se ven mientras les quede una cuenta por cobrar.
+    return c.json(db.select({ id: postos.id, numero: postos.numero, activo: postos.activo }).from(postos)
+      .where(sql`${postos.numero} <= ${MESAS} or ${postos.numero} >= ${PRIMER_MOSTRADOR}
+        or exists (select 1 from cuentas where cuentas.posto_id = postos.id and cuentas.cerrada_en is null)`)
+      .orderBy(asc(postos.numero)).all());
   });
   app.put('/api/admin/postos/:id', async (c) => {
     const body = await cuerpo(c);
     admin(c);
     const id = idDe(c.req.param('id'));
     const { activo } = z.object({ activo: z.boolean() }).parse(body);
-    db.transaction((tx) => {
-      if (!tx.update(postos).set({ activo }).where(eq(postos.id, id)).returning().all().length) throw noExiste();
-      if (!activo) tx.delete(sesionesCliente).where(eq(sesionesCliente.postoId, id)).run();
-    });
-    avisos.emitir('tickets', id);
+    const p = db.select({ numero: postos.numero }).from(postos).where(eq(postos.id, id)).get();
+    if (!p) throw noExiste();
+    if (activo && p.numero > MESAS && p.numero < PRIMER_MOSTRADOR) {
+      throw new ErrorNegocio(409, 'posto_de_baja', `El bar trabaja con los Postos 1 a ${MESAS}.`);
+    }
+    db.update(postos).set({ activo }).where(eq(postos.id, id)).run();
+    avisos.emitir('tickets');
     return c.json({ ok: true });
-  });
-  app.post('/api/admin/postos/regenerar', async (c) => {
-    const body = await cuerpo(c);
-    admin(c);
-    const { ids } = z.object({ ids: z.array(z.int().positive()).min(1).max(520) }).parse(body);
-    db.transaction((tx) => {
-      for (const id of ids) tx.update(postos).set({ token: nuevoToken() }).where(eq(postos.id, id)).run();
-      for (const lote of enLotes(ids, 90)) tx.delete(sesionesCliente).where(inArray(sesionesCliente.postoId, lote)).run();
-    });
-    for (const id of ids) avisos.emitir('tickets', id);
-    return c.json({ ok: true });
-  });
-  app.get('/api/admin/qr', async (c) => {
-    admin(c);
-    const n = z.coerce.number().int().min(1).max(500);
-    const { desde, hasta } = z.object({ desde: n, hasta: n }).parse(c.req.query());
-    const filas = db.select().from(postos)
-      .where(and(between(postos.numero, desde, hasta), eq(postos.activo, true))).orderBy(asc(postos.numero)).all();
-    const base = env.PUBLIC_URL.replace(/\/$/, '');
-    return c.json(await Promise.all(filas.map(async (p) => ({
-      numero: p.numero,
-      svg: await QRCode.toString(`${base}/p/${p.token}`, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }),
-    }))));
   });
 
   // ---- Configuracion
