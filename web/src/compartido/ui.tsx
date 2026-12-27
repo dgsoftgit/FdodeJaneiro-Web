@@ -96,12 +96,14 @@ export function SoloRol({ roles, children }: { roles: Usuario['rol'][]; children
   return children;
 }
 
-export function Encabezado({ titulo, children, conectado = true }: { titulo: string; children?: ReactNode; conectado?: boolean }) {
+/** Con `iniciales` (mozo y caja) muestra las dos primeras letras del usuario en vez del nombre del bar. */
+export function Encabezado({ titulo, children, conectado = true, iniciales }: { titulo: string; children?: ReactNode; conectado?: boolean; iniciales?: boolean }) {
   const { nombreBar } = useConfig();
+  const yo = useYo().data?.usuario;
   const salir = useMutation({ mutationFn: () => enviar('/logout'), onSuccess: () => location.assign('/login') });
   return (
     <header className="barra-sup">
-      <b className="titulo-encabezado"><img className="icono-encabezado" src={icono} alt="" width={40} height={40} />{nombreBar} · {titulo}</b>
+      <b className="titulo-encabezado"><img className="icono-encabezado" src={icono} alt="" width={40} height={40} />{iniciales ? yo?.usuario.slice(0, 2).toUpperCase() : nombreBar} · {titulo}</b>
       {!conectado && <span className="chip rojo">Sin conexión, reintentando…</span>}
       <span className="llenar" />
       {children}

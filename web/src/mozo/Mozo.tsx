@@ -15,7 +15,7 @@ export default function Mozo() {
 
   return (
     <div className="movil">
-      <Encabezado titulo="Mozo" conectado={conectado} />
+      <Encabezado iniciales titulo="Mozo" conectado={conectado} />
       <main>
         <Atencion vista={vista} cobro={cobro} setCobro={setCobro} medio={(busca) => (
           <>

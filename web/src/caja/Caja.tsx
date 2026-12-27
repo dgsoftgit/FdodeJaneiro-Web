@@ -26,7 +26,7 @@ export default function Caja() {
   const conectado = useAvisos({ caja: ['caja', 'cajas', 'turnos', 'respaldo'], tickets: ['caja', 'tickets', 'cuentas', 'cuenta'], config: ['config'] });
   return (
     <div className="movil">
-      <Encabezado titulo="Caja" conectado={conectado} />
+      <Encabezado iniciales titulo="Caja" conectado={conectado} />
       <main><Turnos /></main>
     </div>
   );
