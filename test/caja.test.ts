@@ -88,8 +88,8 @@ test('el cajero atiende y cobra Postos: "Atendido", "Cobrado" y "Atendido y Cobr
   expect((await cajero.get('/api/cuentas')).cuerpo).toEqual([]);
   expect((await enBar((db) => db.select().from(pagos).all())).map((p) => p.usuarioId)).toEqual([5, 5]);
   expect((await cajero.post('/api/caja/cerrar', { contado: 2500 })).cuerpo).toMatchObject({ totalCobrado: 3500, diferencia: 0 });
-  // Lo demas sigue siendo del mozo o del encargado.
-  for (const [ruta, d] of [['postos/1/pedidos', {}], ['postos/1/mover', { destino: 2 }], [`pedidos/${b}/anular`, {}], [`pedidos/${b}/cancelar`, {}]] as const) {
+  // Lo demas sigue siendo del mozo o del encargado (anular, el cajero solo en el Posto de una caja: ver postocaja.test.ts).
+  for (const [ruta, d] of [['postos/1/pedidos', {}], ['postos/1/mover', { destino: 2 }], [`pedidos/${b}/anular`, { itemId: 1, unidades: 1, motivo: 'mal cargado' }], [`pedidos/${b}/cancelar`, {}]] as const) {
     expect((await cajero.post(`/api/${ruta}`, d)).estado, ruta).toBe(403);
   }
 });

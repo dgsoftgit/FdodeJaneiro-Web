@@ -17,7 +17,7 @@ export default function Mozo() {
     <div className="movil">
       <Encabezado titulo="Mozo" conectado={conectado} />
       <main>
-        <Atencion vista={vista} esMozo cobro={cobro} setCobro={setCobro} medio={(busca) => (
+        <Atencion vista={vista} cobro={cobro} setCobro={setCobro} medio={(busca) => (
           <>
             <button className="grande" onClick={() => setNuevo(null)}>+ Nuevo pedido</button>
             {!busca && <MisPostos elegir={setNuevo} />}

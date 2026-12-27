@@ -14,33 +14,28 @@ export type Vista = 'pendientes' | 'cuentas';
 export const useTickets = () => useQuery({ queryKey: ['tickets'], queryFn: () => api<Ticket[]>('/tickets') });
 export const useCuentas = () => useQuery({ queryKey: ['cuentas'], queryFn: () => api<Resumen[]>('/cuentas') });
 
-/** En la caja, el Posto de otra caja no se muestra. */
-export const deOtraCaja = (posto: number, cajaId: number | undefined) => { const c = cajaDePosto(posto); return c !== null && c !== cajaId; };
-
 /**
- * Pedidos pendientes y cuentas por cobrar, con "Atendido" y "Atendido y Cobrado". La usan el mozo y el cajero;
- * solo el mozo (`esMozo`) puede ademas anular productos y mover cuentas. `medio` va debajo del buscador.
+ * Pedidos pendientes y cuentas por cobrar, con "Atendido" y "Atendido y Cobrado". La usa el mozo
+ * (la caja solo ve su Posto propio: `PostoCaja`). `medio` va debajo del buscador.
  */
-export function Atencion({ vista, esMozo, cobro, setCobro, medio }: {
-  vista: Vista; esMozo: boolean; cobro: Cobrando | null; setCobro: (c: Cobrando | null) => void; medio?: (busca: string) => ReactNode;
+export function Atencion({ vista, cobro, setCobro, medio }: {
+  vista: Vista; cobro: Cobrando | null; setCobro: (c: Cobrando | null) => void; medio?: (busca: string) => ReactNode;
 }) {
   const dinero = useDinero();
   const config = useConfig();
   const t = useAhora();
   const tickets = useTickets();
   const cuentas = useCuentas();
-  const { caja } = useCajas();
   const [busca, setBusca] = useState('');
-  const [corregir, setCorregir] = useState<Ticket | null>(null);
+  const [corregir, setCorregir] = useState<Ticket | null>(null); // pedido del que se anulan productos
   const atender = useAtender();
-  const seVe = (posto: number) => esMozo || !deOtraCaja(posto, caja?.id);
-  const coincide = (posto: number) => seVe(posto) && (!busca || String(posto) === busca);
+  const coincide = (posto: number) => !busca || String(posto) === busca;
   const pend = (tickets.data ?? []).filter((k) => coincide(k.posto));
   const abiertas = (cuentas.data ?? []).filter((c) => coincide(c.posto));
   // Cuentas con todo atendido y sin cobrar: una fila por Posto, debajo de los pendientes (los que tienen pendientes ya se ven arriba).
   const porCobrar = abiertas.filter((c) => c.pendientes === 0).sort((x, y) => x.posto - y.posto);
   // Posto escrito en el buscador, si tiene cuenta abierta.
-  const buscada = busca ? (cuentas.data ?? []).find((c) => seVe(c.posto) && String(c.posto) === busca) : undefined;
+  const buscada = busca ? (cuentas.data ?? []).find((c) => String(c.posto) === busca) : undefined;
 
   return (
     <>
@@ -63,9 +58,7 @@ export function Atencion({ vista, esMozo, cobro, setCobro, medio }: {
         <>
           {tickets.data && !pend.length && <p className="tenue">Sin pedidos pendientes{busca && ` en el Posto ${busca}`}.</p>}
           {pend.map((k) => (
-            <Pendiente key={k.id} k={k} t={t} config={config} atender={atender} cobrar={setCobro}>
-              {esMozo && <button className="suave chico" onClick={() => setCorregir(k)}>Anular productos…</button>}
-            </Pendiente>
+            <Pendiente key={k.id} k={k} t={t} config={config} atender={atender} cobrar={setCobro} anular={setCorregir} />
           ))}
           {porCobrar.length > 0 && (
             <section className="por-cobrar" aria-label="Atendidos, por cobrar">
@@ -93,12 +86,8 @@ export function Atencion({ vista, esMozo, cobro, setCobro, medio }: {
           ))}
         </>
       )}
-      {cobro && <Cobro {...cobro} esMozo={esMozo} cerrar={() => setCobro(null)} />}
-      {corregir && (
-        <Modal titulo={`Anular · ${nombrePosto(corregir.posto)}`} cerrar={() => setCorregir(null)}>
-          <Anular p={corregir} listo={() => setCorregir(null)} />
-        </Modal>
-      )}
+      {cobro && <Cobro {...cobro} esMozo cerrar={() => setCobro(null)} />}
+      {corregir && <AnularDe k={corregir} cerrar={() => setCorregir(null)} />}
     </>
   );
 }
@@ -108,9 +97,13 @@ const useAtender = () => {
   return useMutation({ mutationFn: (id: number) => enviar(`/pedidos/${id}/atender`), onSettled: () => qc.invalidateQueries() });
 };
 
+function AnularDe({ k, cerrar }: { k: Ticket; cerrar: () => void }) {
+  return <Modal titulo={`Anular · ${nombrePosto(k.posto)}`} cerrar={cerrar}><Anular p={k} listo={cerrar} /></Modal>;
+}
+
 /** Un pedido sin entregar, con sus botones. */
-function Pendiente({ k, t, config, atender, cobrar, children }: {
-  k: Ticket; t: number; config: Config; atender: ReturnType<typeof useAtender>; cobrar: (c: Cobrando) => void; children?: ReactNode;
+function Pendiente({ k, t, config, atender, cobrar, anular }: {
+  k: Ticket; t: number; config: Config; atender: ReturnType<typeof useAtender>; cobrar: (c: Cobrando) => void; anular: (k: Ticket) => void;
 }) {
   const ms = t - Date.parse(k.creadoEn);
   return (
@@ -121,7 +114,7 @@ function Pendiente({ k, t, config, atender, cobrar, children }: {
       <div className="acciones">
         <button disabled={atender.isPending && atender.variables === k.id} onClick={() => atender.mutate(k.id)}>Atendido</button>
         <button className="cobrar" onClick={() => cobrar({ posto: k.posto, pedidoId: k.id })}>Atendido y Cobrado</button>
-        {children}
+        <button className="suave chico" onClick={() => anular(k)}>Anular productos…</button>
       </div>
     </article>
   );
@@ -137,7 +130,9 @@ export function PostoCaja({ posto, abierta }: { posto: number; abierta: boolean 
   const atender = useAtender();
   const [nuevo, setNuevo] = useState(false);
   const [cobro, setCobro] = useState<Cobrando | null>(null);
-  const cuenta = cuentas.data?.find((c) => c.posto === posto);
+  const [corregir, setCorregir] = useState<Ticket | null>(null);
+  // Con todo anulado la cuenta queda en cero: no hay nada que cobrar, y el proximo pedido la usa.
+  const cuenta = cuentas.data?.find((c) => c.posto === posto && (c.total > 0 || c.pendientes > 0));
   return (
     <section className="tarjeta" aria-label={nombrePosto(posto)}>
       <header><h2>{nombrePosto(posto)}</h2>{cuenta ? <b>{dinero(cuenta.total)}</b> : <span className="tenue">Sin cuenta abierta</span>}</header>
@@ -147,9 +142,10 @@ export function PostoCaja({ posto, abierta }: { posto: number; abierta: boolean 
         {cuenta && <button className={cuenta.pendientes ? 'suave' : 'cobrar'} onClick={() => setCobro({ posto })}>{cuenta.pendientes ? 'Ver cuenta' : 'Cobrar'}</button>}
       </div>
       {!abierta && <p className="tenue">Abrí la caja para cargar pedidos.</p>}
-      {(tickets.data ?? []).filter((k) => k.posto === posto).map((k) => <Pendiente key={k.id} k={k} t={t} config={config} atender={atender} cobrar={setCobro} />)}
+      {(tickets.data ?? []).filter((k) => k.posto === posto).map((k) => <Pendiente key={k.id} k={k} t={t} config={config} atender={atender} cobrar={setCobro} anular={setCorregir} />)}
       {nuevo && <NuevoPedido fijo inicial={posto} cerrar={() => setNuevo(false)} verCuenta={() => { setNuevo(false); setCobro({ posto }); }} />}
       {cobro && <Cobro {...cobro} esMozo={false} cerrar={() => setCobro(null)} />}
+      {corregir && <AnularDe k={corregir} cerrar={() => setCorregir(null)} />}
     </section>
   );
 }

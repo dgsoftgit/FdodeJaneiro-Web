@@ -137,10 +137,10 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     return c.json(r);
   });
 
-  // Mozo (solo pedidos sin entregar) o encargado (mientras la cuenta este abierta).
+  // Mozo y cajero (solo pedidos sin entregar; el cajero, solo en el Posto de una caja) o encargado (mientras la cuenta este abierta).
   app.post('/api/pedidos/:id/anular', async (c) => {
     const body = await cuerpo(c);
-    const u = exigirRol(db, c, 'mozo', 'admin');
+    const u = exigirRol(db, c, 'mozo', 'cajero', 'admin');
     const datos = z.object({
       itemId: z.int().positive(), unidades: z.int().min(1).max(50),
       motivo: z.string().trim().min(3, 'Escribí el motivo.').max(300),

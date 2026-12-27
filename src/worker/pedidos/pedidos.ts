@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Base, BaseOTx } from '../db/conexion.ts';
 import { anulaciones, categorias, cuentas, pedidoItems, pedidos, postos, productos, usuarios } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
+import { cajaDePosto } from '../../compartido/postos.ts';
 import { descontar, devolver, devolverUnidades } from '../stock/stock.ts';
 import { enLotes, filasPorLote } from '../db/lotes.ts';
 import { recalcularCuenta } from '../cuentas/resumen.ts';
@@ -97,14 +98,17 @@ export function cancelar(db: Base, id: number, adminId: number, motivo: string) 
 
 /**
  * Anula unidades de un producto de un pedido, con motivo. El encargado puede mientras la cuenta este abierta;
- * el mozo, solo antes de entregarlo. Devuelve el stock de esas unidades. Si no queda nada, el pedido queda cancelado.
+ * el mozo, solo antes de entregarlo; el cajero, igual que el mozo pero solo en el Posto de una caja. Devuelve el stock de esas unidades. Si no queda nada, el pedido queda cancelado.
  */
 export function anular(db: Base, pedidoId: number, datos: { itemId: number; unidades: number; motivo: string }, quien: { id: number; rol: string }) {
   return db.transaction((tx) => {
     const p = buscar(tx, pedidoId);
+    if (quien.rol === 'cajero' && !cajaDePosto(tx.select({ n: postos.numero }).from(postos).where(eq(postos.id, p.postoId)).get()!.n)) {
+      throw new ErrorNegocio(403, 'sin_permiso', 'En la caja solo se anulan productos del Posto de la caja.');
+    }
     if (p.cerradaEn) throw new ErrorNegocio(409, 'cuenta_cerrada', 'La cuenta de ese pedido ya se cobró.');
     if (p.estado === 'cancelado') throw new ErrorNegocio(409, 'cancelado', 'Ese pedido ya está cancelado.');
-    if (quien.rol === 'mozo' && p.estado !== 'pendiente') {
+    if (quien.rol !== 'admin' && p.estado !== 'pendiente') {
       throw new ErrorNegocio(403, 'ya_entregado', 'Ese pedido ya se entregó: para anularlo pedíselo al encargado.');
     }
     const it = tx.select().from(pedidoItems).where(and(eq(pedidoItems.id, datos.itemId), eq(pedidoItems.pedidoId, pedidoId))).get();

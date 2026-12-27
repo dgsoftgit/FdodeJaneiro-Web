@@ -38,7 +38,7 @@ export function DetallePedido({ p, extra }: { p: Pedido; extra?: ReactNode }) {
   );
 }
 
-/** Anular unidades de un producto del pedido, con motivo. El servidor decide si el usuario puede (mozo: solo sin entregar). */
+/** Anular unidades de un producto del pedido, con motivo. El servidor decide si el usuario puede (mozo y cajero: solo sin entregar). */
 export function Anular({ p, listo }: { p: { id: number; items: Item[] }; listo?: () => void }) {
   const qc = useQueryClient();
   const vivos = p.items.filter((i) => i.cantidad > 0);

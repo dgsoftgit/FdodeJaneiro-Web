@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ahora, api, cajaDePosto, enviar, FORMAS_PAGO, horaCorta, nombrePosto, postoDeCaja, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
-import { Atencion, deOtraCaja, PostoCaja, useCuentas, useTickets, type Cobrando, type Vista } from '../compartido/Atencion.tsx';
+import { PostoCaja, useCuentas } from '../compartido/Atencion.tsx';
 import { ElegirCaja, useCajas, type CajaResumen } from '../compartido/Cajas.tsx';
 import { aCentavos, soloNumeros } from '../compartido/Pago.tsx';
 import { Aviso, Encabezado, Modal, useYo } from '../compartido/ui.tsx';
@@ -21,47 +21,14 @@ type Turno = {
 
 const fechaHora = (iso: string) => `${new Date(iso).toLocaleDateString('es-PY')} ${horaCorta(iso)}`;
 
-/** El cajero atiende y cobra los Postos ademas de manejar la caja; el admin solo ve la caja. */
+/** Cada caja ve solo su Posto propio (el cajero); las mesas las atiende y cobra el mozo. El admin solo ve la caja. */
 export default function Caja() {
   const conectado = useAvisos({ caja: ['caja', 'cajas', 'turnos', 'respaldo'], tickets: ['caja', 'tickets', 'cuentas', 'cuenta'], config: ['config'] });
-  const esCajero = useYo().data?.usuario?.rol === 'cajero';
   return (
     <div className="movil">
       <Encabezado titulo="Caja" conectado={conectado} />
-      {esCajero ? <CajaYPostos /> : <main><Turnos /></main>}
+      <main><Turnos /></main>
     </div>
-  );
-}
-
-function CajaYPostos() {
-  const tickets = useTickets();
-  const cuentas = useCuentas();
-  const { cajas, caja } = useCajas();
-  const [elegida, setVista] = useState<Vista | 'caja' | null>(null);
-  const [cobro, setCobro] = useState<Cobrando | null>(null);
-  // Con la caja cerrada (o sin elegir cual es) no se puede cobrar: se empieza por ahi.
-  // Se decide una sola vez al entrar: despues la pantalla cambia solo si se toca un boton.
-  if (cajas && !elegida) setVista(caja?.abierta ? 'pendientes' : 'caja');
-  const vista = elegida ?? 'pendientes';
-  const deAca = <T extends { posto: number }>(l: T[] | undefined) => (l ?? []).filter((x) => !deOtraCaja(x.posto, caja?.id)).length;
-  const boton = (v: Vista | 'caja', texto: string) =>
-    <button className={vista === v ? '' : 'suave'} onClick={() => setVista(v)}>{texto}</button>;
-  return (
-    <>
-      <main>
-        {vista === 'caja' ? <Turnos /> : (
-          <>
-            {cajas && !caja?.abierta && <p className="aviso">{caja ? `${caja.nombre} está cerrada` : 'Falta elegir la caja'}: abrila en «Caja» para poder cobrar.</p>}
-            <Atencion vista={vista} esMozo={false} cobro={cobro} setCobro={setCobro} />
-          </>
-        )}
-      </main>
-      <nav className="pie">
-        {boton('pendientes', `Pendientes (${deAca(tickets.data)})`)}
-        {boton('cuentas', `Cuentas (${deAca(cuentas.data)})`)}
-        {boton('caja', caja?.nombre ?? 'Caja')}
-      </nav>
-    </>
   );
 }
 
@@ -158,7 +125,10 @@ function Abierta({ caja, a, cerrada }: { caja: CajaResumen; a: Abierta; cerrada:
   const [confirmar, setConfirmar] = useState(false);
   const [corregir, setCorregir] = useState(false);
   const cuentas = useCuentas();
-  const sinCobrar = (cuentas.data ?? []).filter((c) => !deOtraCaja(c.posto, caja.id) && (c.total > 0 || c.pendientes > 0));
+  const abiertas = (cuentas.data ?? []).filter((c) => c.total > 0 || c.pendientes > 0);
+  const sinCobrar = abiertas.filter((c) => c.posto === postoDeCaja(caja.id));
+  // De las mesas solo se dice cuantas quedan: la caja no ve el detalle, pero el mozo necesita una caja abierta para cobrarlas.
+  const otras = abiertas.filter((c) => !cajaDePosto(c.posto)).length;
   // Antes de confirmar se vuelve a pedir la lista: el aviso tiene que ser el del momento.
   const revisar = useMutation({ mutationFn: () => cuentas.refetch({ throwOnError: true }), onSuccess: () => setConfirmar(true) });
   const retiro = useMutation({
@@ -211,21 +181,20 @@ function Abierta({ caja, a, cerrada }: { caja: CajaResumen; a: Abierta; cerrada:
         <label>Efectivo contado (Gs.)<input inputMode="numeric" required value={contado}
           onChange={(e) => { setContado(soloNumeros(e.target.value)); setConfirmar(false); }} /></label>
         <label>Nota (opcional)<input maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
-        {confirmar && sinCobrar.length > 0 && (
+        {confirmar && sinCobrar.length + otras > 0 && (
           <div className="aviso" role="alert">
-            <b>{sinCobrar.length === 1 ? 'Queda 1 cuenta sin cobrar' : `Quedan ${sinCobrar.length} cuentas sin cobrar`}: {dinero(sinCobrar.reduce((s, c) => s + c.total, 0))}</b>
             {sinCobrar.map((c) => (
               <div className="linea" key={c.id}>
-                <span>{nombrePosto(c.posto)}{c.pendientes > 0 && ` (${c.pendientes} sin entregar)`}</span><span>{dinero(c.total)}</span>
+                <span><b>{nombrePosto(c.posto)} sin cobrar</b>{c.pendientes > 0 && ` (${c.pendientes} sin entregar)`}</span><span>{dinero(c.total)}</span>
               </div>
             ))}
-            <p>Si cerrás igual, no se pierden: se cobran en otra caja abierta, o cuando se vuelva a abrir una.
-              {sinCobrar.some((c) => cajaDePosto(c.posto)) && ` La de ${nombrePosto(postoDeCaja(caja.id))} solo se ve en ${caja.nombre}.`}</p>
+            {sinCobrar.length > 0 && <p>Si cerrás igual no se pierde: se cobra cuando se vuelva a abrir {caja.nombre}.</p>}
+            {otras > 0 && <p>{otras === 1 ? 'En el bar queda 1 cuenta' : `En el bar quedan ${otras} cuentas`} de otros Postos sin cobrar. Las cobra el mozo, y necesita que haya una caja abierta.</p>}
           </div>
         )}
         <Aviso error={revisar.error ?? cerrar.error} />
         <button className={confirmar ? 'grande peligro' : 'grande'} disabled={revisar.isPending || cerrar.isPending || contado === ''}>
-          {confirmar ? `${sinCobrar.length ? 'Cerrar igual' : 'Confirmar cierre'} con ${dinero(aCentavos(contado))}` : `Cerrar ${caja.nombre}`}
+          {confirmar ? `${sinCobrar.length + otras ? 'Cerrar igual' : 'Confirmar cierre'} con ${dinero(aCentavos(contado))}` : `Cerrar ${caja.nombre}`}
         </button>
       </form>
     </>
