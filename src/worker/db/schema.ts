@@ -80,9 +80,47 @@ export const cuentas = sqliteTable('cuentas', {
   index('cuentas_posto').on(t.postoId),
 ]);
 
-/** Turno de la (unica) caja: lo abre el cajero con un fondo y lo cierra contando el efectivo. */
+/** PC de una caja, con el programa que manda los tickets a la impresora. Se identifica con una clave propia. */
+export const pcs = sqliteTable('pcs', {
+  id: id(),
+  nombre: text().notNull().unique(),
+  tokenHash: text('token_hash').notNull().unique(),
+  /** Impresoras instaladas en esa PC: las informa el programa. */
+  impresoras: text({ mode: 'json' }).$type<string[]>().notNull().$defaultFn(() => []),
+  instalada: booleano().notNull().default(false),
+});
+
+/** Cada caja del bar tiene su fondo, su cierre y su impresora. No se borran: se desactivan. */
+export const cajas = sqliteTable('cajas', {
+  id: id(),
+  nombre: text().notNull().unique(),
+  activa: booleano().notNull().default(true),
+  pcId: integer('pc_id').references(() => pcs.id),
+  /** Nombre de la impresora en Windows, en esa PC. */
+  impresora: text().notNull().default(''),
+  /** Apagado: imprime sin tildes ni eñes, para impresoras que las sacan mal. */
+  tildes: booleano().notNull().default(true),
+});
+
+/** Tickets mandados a imprimir. Se borran solos al dia siguiente. */
+export const impresiones = sqliteTable('impresiones', {
+  id: id(),
+  cajaId: integer('caja_id').notNull().references(() => cajas.id),
+  pcId: integer('pc_id').notNull().references(() => pcs.id),
+  impresora: text().notNull(),
+  /** Bytes ESC/POS en base64. */
+  contenido: text().notNull(),
+  estado: text({ enum: ['pendiente', 'tomada', 'impresa', 'error'] }).notNull().default('pendiente'),
+  error: text().notNull().default(''),
+  usuarioId: integer('usuario_id').notNull().references(() => usuarios.id),
+  creadoEn: fecha('creado_en').notNull().$defaultFn(ahora),
+}, (t) => [index('impresiones_pc').on(t.pcId, t.estado)]);
+
+/** Turno de una caja: lo abre el cajero con un fondo y lo cierra contando el efectivo. */
 export const turnosCaja = sqliteTable('turnos_caja', {
   id: id(),
+  /** Sin referencia en la base: SQLite no deja agregarla a una tabla con datos. Los turnos viejos son de la caja 1. */
+  cajaId: integer('caja_id').notNull().default(1),
   abiertoEn: fecha('abierto_en').notNull().$defaultFn(ahora),
   abiertoPor: integer('abierto_por').notNull().references(() => usuarios.id),
   fondoCentavos: integer('fondo_centavos').notNull(),
@@ -93,7 +131,7 @@ export const turnosCaja = sqliteTable('turnos_caja', {
   contadoCentavos: integer('contado_centavos'),
   notaCierre: text('nota_cierre').notNull().default(''),
 }, (t) => [
-  uniqueIndex('una_caja_abierta').on(sql`(1)`).where(sql`${t.cerradoEn} is null`),
+  uniqueIndex('una_caja_abierta').on(t.cajaId).where(sql`${t.cerradoEn} is null`),
   check('turnos_fondo', sql`${t.fondoCentavos} >= 0`),
 ]);
 

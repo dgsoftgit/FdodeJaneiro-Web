@@ -16,6 +16,8 @@ export const idDe = (v: string | undefined) => z.coerce.number().int().positive(
 export const numeroDe = (v: string | undefined) => z.coerce.number().int().min(1).max(520).parse(v);
 const esquemaCobro = z.object({
   totalEsperado: z.int().min(0),
+  /** Caja en la que entra la plata; sin ella vale si hay una sola abierta. */
+  cajaId: z.int().positive().optional(),
   // Con total 0 (todo cancelado) no hace falta ningun pago.
   pagos: esquemaPagos,
 });
@@ -115,10 +117,10 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     const datos = await cuerpo(c);
     const u = exigirRol(db, c, 'mozo', 'cajero');
     const id = idDe(c.req.param('id'));
-    const { totalEsperado, pagos } = esquemaCobro.parse(datos);
+    const { totalEsperado, pagos, cajaId } = esquemaCobro.parse(datos);
     const p = db.select({ cuentaId: pedidos.cuentaId }).from(pedidos).where(eq(pedidos.id, id)).get();
     if (!p) throw new ErrorNegocio(404, 'no_existe', 'Ese pedido no existe.');
-    const r = cobrar(db, p.cuentaId, u.id, totalEsperado, pagos, id);
+    const r = cobrar(db, p.cuentaId, u.id, totalEsperado, pagos, { pedidoId: id, cajaId });
     if (!r.repetido) avisos.emitir('tickets');
     return c.json(r);
   });
@@ -127,7 +129,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     const datos = await cuerpo(c);
     const u = exigirRol(db, c, 'mozo', 'cajero');
     const x = esquemaCobro.parse(datos);
-    const r = cobrar(db, idDe(c.req.param('id')), u.id, x.totalEsperado, x.pagos);
+    const r = cobrar(db, idDe(c.req.param('id')), u.id, x.totalEsperado, x.pagos, { cajaId: x.cajaId });
     if (!r.repetido) avisos.emitir('tickets');
     return c.json(r);
   });

@@ -4,6 +4,7 @@ import { NavLink, Route, Routes } from 'react-router';
 import { api, enviar, horaCorta, MOSTRADORES, nombrePosto, POSTOS_ESPECIALES, useAvisos, useDinero, type Config, type Cuenta, type Pedido, type Usuario } from '../compartido/api.ts';
 import { Anular, Aviso, DetallePedido, MoverCuenta, Encabezado, Modal } from '../compartido/ui.tsx';
 import Facturacion from './Facturacion.tsx';
+import Impresoras from './Impresoras.tsx';
 
 type Categoria = { id: number; nombre: string; orden: number; sector: 'barra' | 'cocina' };
 type Receta = { insumoId: number; cantidad: number };
@@ -32,10 +33,10 @@ function Formulario({ guardar, listo, boton = 'Guardar', children }: {
   );
 }
 
-const SECCIONES = [['', 'Postos'], ['carta', 'Carta'], ['stock', 'Stock'], ['usuarios', 'Usuarios'], ['facturacion', 'Facturación'], ['config', 'Configuración']] as const;
+const SECCIONES = [['', 'Postos'], ['carta', 'Carta'], ['stock', 'Stock'], ['usuarios', 'Usuarios'], ['impresoras', 'Impresoras'], ['facturacion', 'Facturación'], ['config', 'Configuración']] as const;
 
 export default function Admin() {
-  const conectado = useAvisos({ tickets: ['cuentas', 'cuenta'], stock: ['insumos', 'movimientos', 'carta'], carta: ['carta'], config: ['config'] });
+  const conectado = useAvisos({ tickets: ['cuentas', 'cuenta'], stock: ['insumos', 'movimientos', 'carta'], carta: ['carta'], config: ['config'], caja: ['impresoras'] });
   return (
     <div className="ancho">
       <Encabezado titulo="Administración" conectado={conectado}>
@@ -48,6 +49,7 @@ export default function Admin() {
           <Route path="carta" element={<Carta />} />
           <Route path="stock" element={<Stock />} />
           <Route path="usuarios" element={<Usuarios />} />
+          <Route path="impresoras" element={<Impresoras />} />
           <Route path="facturacion" element={<Facturacion />} />
           <Route path="config" element={<Configuracion />} />
         </Routes>

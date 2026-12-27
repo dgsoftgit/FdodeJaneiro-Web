@@ -5,6 +5,7 @@ import { ErrorNegocio } from '../errores.ts';
 import type { Cache } from '../cache.ts';
 
 export type Tema = 'tickets' | 'carta' | 'stock' | 'config' | 'caja';
+const PERSONAL = 'personal';
 
 /**
  * Avisos de "esto cambio, volve a pedirlo" por WebSocket. No llevan datos.
@@ -18,17 +19,32 @@ export class Avisos {
     this.cache = cache;
   }
 
-  conectar() {
+  /** `canal`: 'personal' para las pantallas, o el de una PC con impresora. */
+  conectar(canal = PERSONAL) {
     const par = new WebSocketPair();
-    this.ctx.acceptWebSocket(par[1]);
+    this.ctx.acceptWebSocket(par[1], [canal]);
     return new Response(null, { status: 101, webSocket: par[0] });
   }
 
   /** A todas las pantallas del personal. */
   emitir(tema: Tema) {
     this.cache.invalidar(tema);
-    for (const ws of this.ctx.getWebSockets()) {
-      try { ws.send(tema); } catch { /* ya cerrado */ }
+    this.mandar(PERSONAL, tema);
+  }
+
+  mandar(canal: string, mensaje: string) {
+    for (const ws of this.ctx.getWebSockets(canal)) {
+      try { ws.send(mensaje); } catch { /* ya cerrado */ }
+    }
+  }
+
+  conectados(canal: string) {
+    return this.ctx.getWebSockets(canal).some((ws) => ws.readyState === WebSocket.OPEN);
+  }
+
+  cortar(canal: string) {
+    for (const ws of this.ctx.getWebSockets(canal)) {
+      try { ws.close(1000, 'fin'); } catch { /* ya cerrado */ }
     }
   }
 

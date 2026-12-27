@@ -78,7 +78,7 @@ test('solo cajero o encargado, y solo con la misma caja abierta', async () => {
     expect((await n.post(`/api/caja/cobros/${id}/reabrir`, datos)).estado).toBe(403);
   }
   await cajero.post('/api/caja/cerrar', { contado: 2500 });
-  expect((await cajero.post(`/api/caja/cobros/${id}/forma`, datos)).cuerpo.error).toBe('caja_cerrada');
+  expect((await cajero.post(`/api/caja/cobros/${id}/forma`, datos)).cuerpo.error).toBe('otro_turno');
   await cajero.post('/api/caja/abrir', { fondo: 0 });
   expect((await cajero.post(`/api/caja/cobros/${id}/forma`, datos)).cuerpo.error).toBe('otro_turno');
   expect((await cajero.post(`/api/caja/cobros/${id}/reabrir`, datos)).cuerpo.error).toBe('otro_turno');

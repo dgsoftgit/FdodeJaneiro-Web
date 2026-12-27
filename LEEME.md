@@ -26,13 +26,19 @@ Dirección: https://fdodejaneiro-bar.dgsoftpy.workers.dev
 | `SIM_CLAVE=... npm run simular -- --mesas 200 --mozos 8 --segundos 100` | Simular una noche contra `wrangler dev` y medir el consumo |
 
 ## Postos
-Mesas 1 a 200, mostradores 501 a 505 y especiales 506 a 508 (Mateo, Grupo e Invitado Especial; los nombres están en `web/src/compartido/api.ts`). La cantidad de mesas está en `MESAS` (`src/worker/db/seed.ts` y `web/src/compartido/api.ts`).
+Mesas 1 a 200, mostradores 501 a 505 y especiales 506 a 508 (Mateo, Grupo e Invitado Especial; los nombres están en `src/compartido/postos.ts`). La cantidad de mesas está en `MESAS` (`src/worker/db/seed.ts` y `web/src/compartido/api.ts`).
 El pedido por QR se dio de baja: los pedidos los carga el mozo. Las mesas 201 a 500 quedaron desactivadas, con su historial.
 
 **Mis Postos**: el sistema aprende qué mesas atiende cada mozo (al cargar, entregar o cobrar) y le muestra hasta 12 botones para cargar el pedido directo. Lo aprendido pierde la mitad de su peso cada 12 horas (`src/worker/pedidos/zonas.ts`).
 
 ## Corregir un cobro
 En Caja, "Corregir un cobro": el cajero o el encargado cambian la forma de pago o reabren la cuenta, con motivo. Solo mientras siga abierta la caja en que se cobró. Las correcciones se ven en el arqueo (`src/worker/caja/correcciones.ts`).
+
+## Cajas e impresoras
+Cada caja tiene su fondo, su cierre y su arqueo. Al cobrar se elige en qué caja entra la plata (queda recordada en cada aparato).
+
+En Admin, Impresoras se elige la impresora de cada caja. La maneja un programa chico instalado en la PC de esa caja (Windows): se descarga de ahí mismo, se conecta por WebSocket y manda el ticket (ESC/POS, 80 mm) a la impresora de Windows, sea USB o de red. El texto del programa está en `src/worker/impresion/programa.ts` y el diseño del ticket en `src/worker/impresion/ticket.ts`.
+El ticket de cuenta no es una factura.
 
 ## Stock
 Hoy no limita los pedidos: se registran igual y el stock puede quedar negativo. Se cambia en Admin, Configuración ("No aceptar pedidos sin stock").

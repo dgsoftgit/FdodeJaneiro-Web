@@ -37,7 +37,8 @@ export function quienCobro(db: BaseOTx, cuentaId: number) {
  * Cierra la cuenta y registra como se pago (una o varias formas que suman el total).
  * Con `pedidoId` es "Atendido y Cobrado": cierra tambien ese ticket. Todo o nada.
  */
-export function cobrar(db: Base, cuentaId: number, mozoId: number, totalEsperado: number, formas: Pago[], pedidoId?: number) {
+export function cobrar(db: Base, cuentaId: number, mozoId: number, totalEsperado: number, formas: Pago[], op: { pedidoId?: number; cajaId?: number } = {}) {
+  const { pedidoId, cajaId } = op;
   return db.transaction((tx) => {
     const cuenta = tx.select().from(cuentas).where(eq(cuentas.id, cuentaId)).get();
     if (!cuenta) throw new ErrorNegocio(404, 'no_existe', 'Esa cuenta no existe.');
@@ -52,8 +53,8 @@ export function cobrar(db: Base, cuentaId: number, mozoId: number, totalEsperado
       throw new ErrorNegocio(409, 'pendientes',
         `No se puede cobrar: el Posto tiene otros tickets pendientes (${otros.map((o) => `#${o}`).join(', ')}).`, { pedidos: otros });
     }
-    // Sin caja abierta no se cobra: todo cobro queda dentro de un turno.
-    const turnoId = turnoParaUsar(tx);
+    // Sin caja abierta no se cobra: todo cobro queda dentro del turno de una caja.
+    const turnoId = turnoParaUsar(tx, cajaId);
     const total = totalCuenta(tx, cuentaId);
     if (total !== totalEsperado) {
       throw new ErrorNegocio(409, 'total_cambio', 'La cuenta cambió. Revisá el nuevo total antes de cobrar.', { total });

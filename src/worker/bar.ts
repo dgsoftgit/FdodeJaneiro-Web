@@ -8,6 +8,7 @@ import { Consumo } from './consumo.ts';
 import type { Env } from './contexto.ts';
 import { abrirBase, migrar, type Base } from './db/conexion.ts';
 import { crearAdminInicial, sembrar } from './db/seed.ts';
+import { borrarImpresiones } from './impresion/rutas.ts';
 import { Avisos } from './eventos/avisos.ts';
 
 const LIMPIEZA_MS = 3600_000;
@@ -50,10 +51,11 @@ export class BarDO extends DurableObject<Env> {
     return this.app.fetch(request);
   }
 
-  /** Cada hora: borra sesiones vencidas e intentos viejos. */
+  /** Cada hora: borra sesiones vencidas, intentos viejos y tickets ya impresos. */
   override async alarm() {
     borrarVencidas(this.db);
     borrarIntentosVencidos(this.db);
+    borrarImpresiones(this.db);
     await this.ctx.storage.setAlarm(Date.now() + LIMPIEZA_MS);
   }
 

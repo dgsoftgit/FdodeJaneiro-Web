@@ -36,6 +36,13 @@
       "when": 1798386225830,
       "tag": "0004_corregir_cobros",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798387215960,
+      "tag": "0005_cajas_e_impresoras",
+      "breakpoints": true
     }
   ]
 }

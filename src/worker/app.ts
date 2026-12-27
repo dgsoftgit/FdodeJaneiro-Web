@@ -8,6 +8,7 @@ import type { Bar } from './contexto.ts';
 import { ErrorNegocio, errorDeBase } from './errores.ts';
 import { rutasEventos } from './eventos/avisos.ts';
 import { rutasFacturacion } from './facturacion/rutas.ts';
+import { rutasImpresion } from './impresion/rutas.ts';
 import { rutasMetricas } from './metricas/rutas.ts';
 import { rutasPedidos } from './pedidos/rutas.ts';
 import { rutasRespaldo } from './respaldo/rutas.ts';
@@ -44,6 +45,7 @@ export function crearApp(bar: Bar, imagenes = new Imagenes()) {
   rutasAdmin(app, { ...bar, imagenes });
   rutasMetricas(app, bar);
   rutasCaja(app, bar);
+  rutasImpresion(app, bar);
   rutasFacturacion(app, bar);
   rutasRespaldo(app, bar);
 

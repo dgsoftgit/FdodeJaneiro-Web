@@ -5,7 +5,7 @@ import { Atencion, useCuentas, useTickets, type Cobrando, type Vista } from '../
 import { Aviso, Encabezado, Modal } from '../compartido/ui.tsx';
 
 export default function Mozo() {
-  const conectado = useAvisos({ tickets: ['tickets', 'cuentas', 'cuenta'], config: ['config'] });
+  const conectado = useAvisos({ tickets: ['tickets', 'cuentas', 'cuenta'], caja: ['cajas'], config: ['config'] });
   const tickets = useTickets();
   const cuentas = useCuentas();
   const [vista, setVista] = useState<Vista>('pendientes');

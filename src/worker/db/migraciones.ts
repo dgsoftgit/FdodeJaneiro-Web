@@ -84,5 +84,20 @@ export const MIGRACIONES: { nombre: string; pasos: string[] }[] = [
       "CREATE INDEX `correcciones_turno` ON `correcciones_cobro` (`turno_id`);",
       "CREATE INDEX `correcciones_cuenta` ON `correcciones_cobro` (`cuenta_id`);"
     ]
+  },
+  {
+    "nombre": "0005_cajas_e_impresoras",
+    "pasos": [
+      "CREATE TABLE `cajas` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`nombre` text NOT NULL,\n\t`activa` integer DEFAULT true NOT NULL,\n\t`pc_id` integer,\n\t`impresora` text DEFAULT '' NOT NULL,\n\t`tildes` integer DEFAULT true NOT NULL,\n\tFOREIGN KEY (`pc_id`) REFERENCES `pcs`(`id`) ON UPDATE no action ON DELETE no action\n);",
+      "CREATE UNIQUE INDEX `cajas_nombre_unique` ON `cajas` (`nombre`);",
+      "CREATE TABLE `impresiones` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`caja_id` integer NOT NULL,\n\t`pc_id` integer NOT NULL,\n\t`impresora` text NOT NULL,\n\t`contenido` text NOT NULL,\n\t`estado` text DEFAULT 'pendiente' NOT NULL,\n\t`error` text DEFAULT '' NOT NULL,\n\t`usuario_id` integer NOT NULL,\n\t`creado_en` integer NOT NULL,\n\tFOREIGN KEY (`caja_id`) REFERENCES `cajas`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`pc_id`) REFERENCES `pcs`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON UPDATE no action ON DELETE no action\n);",
+      "CREATE INDEX `impresiones_pc` ON `impresiones` (`pc_id`,`estado`);",
+      "CREATE TABLE `pcs` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`nombre` text NOT NULL,\n\t`token_hash` text NOT NULL,\n\t`impresoras` text NOT NULL,\n\t`instalada` integer DEFAULT false NOT NULL\n);",
+      "CREATE UNIQUE INDEX `pcs_nombre_unique` ON `pcs` (`nombre`);",
+      "CREATE UNIQUE INDEX `pcs_token_hash_unique` ON `pcs` (`token_hash`);",
+      "DROP INDEX `una_caja_abierta`;",
+      "ALTER TABLE `turnos_caja` ADD `caja_id` integer DEFAULT 1 NOT NULL;",
+      "CREATE UNIQUE INDEX `una_caja_abierta` ON `turnos_caja` (`caja_id`) WHERE \"turnos_caja\".\"cerrado_en\" is null;"
+    ]
   }
 ];

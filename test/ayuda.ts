@@ -26,7 +26,7 @@ export async function enBar<T>(fn: (db: Base, bar: BarDO) => T): Promise<Awaited
 
 let hash: string | undefined;
 const TABLAS = [
-  'correcciones_cobro', 'anulaciones', 'movimientos_stock', 'pedido_items', 'pagos', 'retiros_caja', 'llamados', 'pedidos', 'cuentas', 'turnos_caja',
+  'correcciones_cobro', 'anulaciones', 'movimientos_stock', 'pedido_items', 'pagos', 'retiros_caja', 'llamados', 'pedidos', 'cuentas', 'turnos_caja', 'impresiones', 'cajas', 'pcs',
   'mozo_postos', 'sesiones_cliente', 'sesiones', 'intentos', 'recetas', 'productos', 'insumos', 'categorias', 'postos', 'usuarios',
   'configuracion', 'datos_fiscales',
 ];
@@ -51,7 +51,8 @@ export async function limpiar() {
       { nombre: 'Lata', unidad: 'unidad', cantidad: 10 }, { nombre: 'Gin', unidad: 'ml', cantidad: 1000 }]).run();
     db.insert(t.recetas).values([
       { productoId: 1, insumoId: 1, cantidad: 1 }, { productoId: 2, insumoId: 2, cantidad: 60 }]).run();
-    // La caja arranca abierta (sin fondo) para poder cobrar; las pruebas de caja la manejan ellas.
+    db.insert(t.cajas).values([{ nombre: 'Caja 1' }, { nombre: 'Caja 2' }]).run();
+    // La caja 1 arranca abierta (sin fondo) para poder cobrar; las pruebas de caja la manejan ellas.
     db.insert(t.turnosCaja).values({ abiertoPor: 1, fondoCentavos: 0 }).run();
   });
 }

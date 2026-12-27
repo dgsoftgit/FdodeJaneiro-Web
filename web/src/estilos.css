@@ -65,6 +65,7 @@ em { display:block; font-style:normal; color:var(--acento); overflow-wrap:anywhe
 /* Mozo: cuentas atendidas sin cobrar, apagadas debajo de los pendientes; el botón Cobrar queda con su color. */
 .por-cobrar { margin-top:1.2rem; } .por-cobrar h3 { color:var(--tenue); font-size:1rem; margin:0 0 .3rem; }
 .por-cobrar .tarjeta { margin:.4rem 0; padding:.5rem .7rem; border-style:dashed; } .por-cobrar .tarjeta > b { opacity:.55; }
+.elegir-caja { margin:.5rem 0; }
 /* Mozo: mesas que suele atender. */
 .mis-postos { margin:.2rem 0 1rem; } .mis-postos h3 { color:var(--tenue); font-size:1rem; margin:0 0 .3rem; } .mis-postos b { font-size:1.25rem; }
 /* Mozo: Posto escrito en el buscador, para abrir su cuenta con el detalle de los pedidos. */

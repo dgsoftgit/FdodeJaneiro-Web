@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, duracion, enviar, horaCorta, nombrePosto, semaforo, useAhora, useConfig, useDinero, type Cuenta, type Ticket } from './api.ts';
+import { ElegirCaja, ImprimirCuenta, useCajas } from './Cajas.tsx';
 import { FormasDePago, usePagos } from './Pago.tsx';
 import { Anular, Aviso, DetallePedido, Modal, MoverCuenta } from './ui.tsx';
 
@@ -120,9 +121,10 @@ function Cobro({ posto, pedidoId, esMozo, cerrar }: Cobrando & { esMozo: boolean
   const cambio = !!data && !!primera && data.cuenta?.id !== primera.id;
   const c = cambio ? null : data?.cuenta;
   const pago = usePagos(c?.total ?? 0);
+  const { caja } = useCajas();
   const cobrar = useMutation({
     mutationFn: (cu: Cuenta) => enviar<{ repetido: boolean; cobrada: Cobrada | null }>(
-      pedidoId ? `/pedidos/${pedidoId}/cobrar` : `/cuentas/${cu.id}/cobrar`, { totalEsperado: cu.total, pagos: pago.pagos }),
+      pedidoId ? `/pedidos/${pedidoId}/cobrar` : `/cuentas/${cu.id}/cobrar`, { totalEsperado: cu.total, pagos: pago.pagos, cajaId: caja?.id }),
     onSuccess: (r) => { if (!r.repetido) cerrar(); },
     onSettled: () => qc.invalidateQueries(),
   });
@@ -152,15 +154,21 @@ function Cobro({ posto, pedidoId, esMozo, cerrar }: Cobrando & { esMozo: boolean
       {c && (
         <>
           <p className="total">Total {dinero(c.total)}</p>
+          <ElegirCaja titulo="Caja para imprimir y cobrar" />
+          <div className="acciones izquierda"><ImprimirCuenta cuentaId={c.id} /></div>
           {esMozo && <MoverCuenta posto={posto} listo={cerrar} />}
           {otros.length > 0 && <p className="aviso">Para cobrar, primero marcá como atendidos: {otros.map((p) => `#${p.id}`).join(', ')}.</p>}
           {otros.length === 0 && c.total > 0 && (
             <FormasDePago {...pago} />
           )}
           {otros.length === 0 && (
-            <button className="grande cobrar" disabled={cobrar.isPending || !pago.valido} onClick={() => cobrar.mutate(c)}>
-              {pedidoId ? 'Atendido y Cobrado' : 'Cobrado'} · {dinero(c.total)}
+            <>
+            {!caja && <p className="aviso">Elegí arriba en qué caja entra la plata.</p>}
+            {caja && !caja.abierta && <p className="aviso">{caja.nombre} está cerrada: abrila o elegí otra para cobrar.</p>}
+            <button className="grande cobrar" disabled={cobrar.isPending || !pago.valido || !caja?.abierta} onClick={() => cobrar.mutate(c)}>
+              {pedidoId ? 'Atendido y Cobrado' : 'Cobrado'} · {dinero(c.total)}{caja && ` en ${caja.nombre}`}
             </button>
+            </>
           )}
           {c.pedidos.map((p) => <DetallePedido key={p.id} p={p} />)}
         </>

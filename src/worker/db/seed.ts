@@ -1,12 +1,13 @@
 import { hashClave, nuevoToken } from '../auth/claves.ts';
 import type { Base } from './conexion.ts';
 import { enLotes, filasPorLote } from './lotes.ts';
-import { configuracion, datosFiscales, postos, usuarios } from './schema.ts';
+import { PRIMER_MOSTRADOR } from '../../compartido/postos.ts';
+import { cajas, configuracion, datosFiscales, postos, usuarios } from './schema.ts';
 
 /** Mesas: Postos 1 a 200. Al cambiarlo, cambiar tambien `MESAS` en web/src/compartido/api.ts. */
 export const MESAS = 200;
-/** 501 a 505: mostrador (ventas en la barra, sin mesa). 506 a 508: especiales; sus nombres estan en web/src/compartido/api.ts. */
-export const PRIMER_MOSTRADOR = 501;
+/** 501 a 505: mostrador (ventas en la barra, sin mesa). 506 a 508: especiales; sus nombres estan en src/compartido/postos.ts. */
+export { PRIMER_MOSTRADOR };
 export const NUMEROS_POSTOS = [...Array.from({ length: MESAS }, (_, i) => i + 1), ...Array.from({ length: 8 }, (_, i) => PRIMER_MOSTRADOR + i)];
 
 /**
@@ -17,6 +18,7 @@ export function sembrar(db: Base) {
   db.transaction((tx) => {
     tx.insert(configuracion).values({ id: 1 }).onConflictDoNothing().run();
     tx.insert(datosFiscales).values({ id: 1 }).onConflictDoNothing().run();
+    tx.insert(cajas).values([{ id: 1, nombre: 'Caja 1' }, { id: 2, nombre: 'Caja 2' }]).onConflictDoNothing().run();
     for (const lote of enLotes(NUMEROS_POSTOS, filasPorLote(4))) {
       tx.insert(postos).values(lote.map((numero) => ({ numero, token: nuevoToken() }))).onConflictDoNothing({ target: postos.numero }).run();
     }

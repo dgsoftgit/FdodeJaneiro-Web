@@ -1,14 +1,14 @@
-import { desc, eq, max, sql, sum } from 'drizzle-orm';
+import { and, desc, eq, isNull, max, sql, sum } from 'drizzle-orm';
 import type { Base, BaseOTx, Tx } from '../db/conexion.ts';
-import { correccionesCobro, cuentas, pagos, postos, usuarios } from '../db/schema.ts';
+import { correccionesCobro, cuentas, pagos, postos, turnosCaja, usuarios } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
 import { controlarPagos, insertarPagos, type Pago } from '../cuentas/pagos.ts';
 import { pedidosDeCuenta } from '../pedidos/pedidos.ts';
 import { turnoParaUsar } from './caja.ts';
 
 /** Cuentas cobradas en el turno abierto, la ultima primero. Sin la forma de pago: el cierre de caja es "ciego". */
-export function cobrosDelTurno(db: Base) {
-  const turnoId = turnoParaUsar(db);
+export function cobrosDelTurno(db: Base, cajaId?: number) {
+  const turnoId = turnoParaUsar(db, cajaId);
   return db.select({
     id: cuentas.id, posto: postos.numero, cobradaEn: cuentas.cerradaEn, por: usuarios.nombre, total: sum(pagos.montoCentavos).mapWith(Number),
   }).from(pagos).innerJoin(cuentas, eq(cuentas.id, pagos.cuentaId)).innerJoin(postos, eq(postos.id, cuentas.postoId))
@@ -16,15 +16,15 @@ export function cobrosDelTurno(db: Base) {
     .where(eq(pagos.turnoId, turnoId)).groupBy(cuentas.id).orderBy(desc(max(pagos.id))).all();
 }
 
-/** La cuenta y sus pagos, solo si se cobro en el turno que sigue abierto: los cierres ya hechos no cambian. */
+/** La cuenta y sus pagos, solo si el turno en que se cobro sigue abierto (en cualquier caja): los cierres ya hechos no cambian. */
 function buscarCobro(db: BaseOTx, cuentaId: number) {
-  const turnoId = turnoParaUsar(db);
   const cuenta = db.select().from(cuentas).where(eq(cuentas.id, cuentaId)).get();
   if (!cuenta) throw new ErrorNegocio(404, 'no_existe', 'Esa cuenta no existe.');
   if (!cuenta.cerradaEn) throw new ErrorNegocio(409, 'no_cobrada', 'Esa cuenta ya está abierta: no hay cobro para corregir.');
   const filas = db.select().from(pagos).where(eq(pagos.cuentaId, cuentaId)).orderBy(pagos.id).all();
-  if (!filas.length || filas.some((p) => p.turnoId !== turnoId)) {
-    throw new ErrorNegocio(409, 'otro_turno', 'Ese cobro no es de la caja que está abierta: ya no se puede corregir.');
+  const turnoId = filas[0]?.turnoId;
+  if (!turnoId || !db.select({ id: turnosCaja.id }).from(turnosCaja).where(and(eq(turnosCaja.id, turnoId), isNull(turnosCaja.cerradoEn))).get()) {
+    throw new ErrorNegocio(409, 'otro_turno', 'La caja de ese cobro ya se cerró: no se puede corregir.');
   }
   return { turnoId, cuenta, filas };
 }

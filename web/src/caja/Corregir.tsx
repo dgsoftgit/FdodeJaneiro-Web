@@ -12,9 +12,9 @@ export type Correccion = {
 };
 
 /** Cobros de la caja abierta: se elige uno para cambiar la forma de pago o reabrir la cuenta. */
-export function CorregirCobro({ cerrar }: { cerrar: () => void }) {
+export function CorregirCobro({ cajaId, cerrar }: { cajaId: number; cerrar: () => void }) {
   const dinero = useDinero();
-  const { data, error } = useQuery({ queryKey: ['caja', 'cobros'], queryFn: () => api<Cobrada[]>('/caja/cobros') });
+  const { data, error } = useQuery({ queryKey: ['caja', 'cobros', cajaId], queryFn: () => api<Cobrada[]>(`/caja/cobros?caja=${cajaId}`) });
   const [busca, setBusca] = useState('');
   const [elegida, setElegida] = useState<Cobrada | null>(null);
   if (elegida) return <Corregir c={elegida} volver={() => setElegida(null)} cerrar={cerrar} />;

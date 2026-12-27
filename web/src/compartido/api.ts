@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ESPECIALES, nombrePosto } from '../../../src/compartido/postos.ts';
 
 export class ErrorApi extends Error {
   estado: number;
@@ -159,13 +160,9 @@ export type Usuario = { id: number; usuario: string; nombre: string; rol: 'admin
 
 /** Mesas: Postos 1 a 200. Al cambiarlo, cambiar tambien `MESAS` en src/worker/db/seed.ts. */
 export const MESAS = 200;
-/** 501 a 505, Postos de mostrador (ventas en la barra, sin mesa). */
-export const PRIMER_MOSTRADOR = 501;
 export const MOSTRADORES = [501, 502, 503, 504, 505];
-/** Postos con nombre propio. Para agregar otro, sumarlo tambien a `NUMEROS_POSTOS` en src/worker/db/seed.ts (hasta el 520). */
-const ESPECIALES: Record<number, string> = { 506: 'Mateo', 507: 'Grupo', 508: 'Invitado Especial' };
 export const POSTOS_ESPECIALES = Object.keys(ESPECIALES).map(Number);
-export const nombrePosto = (n: number) => ESPECIALES[n] ?? (n >= PRIMER_MOSTRADOR ? `Mostrador ${n - PRIMER_MOSTRADOR + 1}` : `Posto ${n}`);
+export { nombrePosto };
 
 export type FormaPago = 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'qr';
 export const FORMAS_PAGO: Record<FormaPago, string> = {

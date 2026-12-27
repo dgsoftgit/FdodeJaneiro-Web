@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, enviar, FORMAS_PAGO, horaCorta, nombrePosto, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
 import { Atencion, useCuentas, useTickets, type Cobrando, type Vista } from '../compartido/Atencion.tsx';
+import { ElegirCaja, useCajas, type CajaResumen } from '../compartido/Cajas.tsx';
 import { aCentavos, soloNumeros } from '../compartido/Pago.tsx';
 import { Aviso, Encabezado, Modal, useYo } from '../compartido/ui.tsx';
 import { Correcciones, CorregirCobro, type Correccion } from './Corregir.tsx';
@@ -13,7 +14,7 @@ type Abierta = {
   totalRetiros: number; retiros: Retiro[]; correcciones: Correccion[]; otrasFormas: PorForma[];
 };
 type Turno = {
-  id: number; abiertoEn: string; cerradoEn: string; abiertoPor: string; cerradoPor: string; nota: string;
+  id: number; caja: string; abiertoEn: string; cerradoEn: string; abiertoPor: string; cerradoPor: string; nota: string;
   fondo: number; efectivoCobrado: number; totalRetiros: number; esperado: number; contado: number; diferencia: number;
   totalCobrado: number; porForma: PorForma[]; retiros: Retiro[]; correcciones: Correccion[];
 };
@@ -22,7 +23,7 @@ const fechaHora = (iso: string) => `${new Date(iso).toLocaleDateString('es-PY')}
 
 /** El cajero atiende y cobra los Postos ademas de manejar la caja; el admin solo ve la caja. */
 export default function Caja() {
-  const conectado = useAvisos({ caja: ['caja', 'turnos'], tickets: ['caja', 'tickets', 'cuentas', 'cuenta'], config: ['config'] });
+  const conectado = useAvisos({ caja: ['caja', 'cajas', 'turnos'], tickets: ['caja', 'tickets', 'cuentas', 'cuenta'], config: ['config'] });
   const esCajero = useYo().data?.usuario?.rol === 'cajero';
   return (
     <div className="movil">
@@ -35,11 +36,13 @@ export default function Caja() {
 function CajaYPostos() {
   const tickets = useTickets();
   const cuentas = useCuentas();
-  const caja = useQuery({ queryKey: ['caja'], queryFn: () => api<{ abierto: Abierta | null }>('/caja') });
+  const { cajas, caja } = useCajas();
   const [elegida, setVista] = useState<Vista | 'caja' | null>(null);
   const [cobro, setCobro] = useState<Cobrando | null>(null);
-  // Con la caja cerrada no se puede cobrar: se empieza por abrirla.
-  const vista = elegida ?? (caja.data && !caja.data.abierto ? 'caja' : 'pendientes');
+  // Con la caja cerrada (o sin elegir cual es) no se puede cobrar: se empieza por ahi.
+  // Se decide una sola vez al entrar: despues la pantalla cambia solo si se toca un boton.
+  if (cajas && !elegida) setVista(caja?.abierta ? 'pendientes' : 'caja');
+  const vista = elegida ?? 'pendientes';
   const boton = (v: Vista | 'caja', texto: string) =>
     <button className={vista === v ? '' : 'suave'} onClick={() => setVista(v)}>{texto}</button>;
   return (
@@ -47,7 +50,7 @@ function CajaYPostos() {
       <main>
         {vista === 'caja' ? <Turnos /> : (
           <>
-            {caja.data && !caja.data.abierto && <p className="aviso">La caja está cerrada: abrila en «Caja» para poder cobrar.</p>}
+            {cajas && !caja?.abierta && <p className="aviso">{caja ? `${caja.nombre} está cerrada` : 'Falta elegir la caja'}: abrila en «Caja» para poder cobrar.</p>}
             <Atencion vista={vista} esMozo={false} cobro={cobro} setCobro={setCobro} />
           </>
         )}
@@ -55,7 +58,7 @@ function CajaYPostos() {
       <nav className="pie">
         {boton('pendientes', `Pendientes (${tickets.data?.length ?? 0})`)}
         {boton('cuentas', `Cuentas (${cuentas.data?.length ?? 0})`)}
-        {boton('caja', 'Caja')}
+        {boton('caja', caja?.nombre ?? 'Caja')}
       </nav>
     </>
   );
@@ -63,7 +66,7 @@ function CajaYPostos() {
 
 /** Abrir y cerrar la caja, retiros y ultimos cierres. */
 function Turnos() {
-  const { data, error } = useQuery({ queryKey: ['caja'], queryFn: () => api<{ abierto: Abierta | null }>('/caja') });
+  const { cajas, caja, error } = useCajas();
   const turnos = useQuery({ queryKey: ['turnos'], queryFn: () => api<Turno[]>('/caja/turnos') });
   const [resultado, setResultado] = useState<Turno | null>(null);
   const [ver, setVer] = useState<Turno | null>(null);
@@ -71,24 +74,31 @@ function Turnos() {
   return (
     <>
         <Aviso error={error ?? turnos.error} />
-        {resultado && <Arqueo t={resultado} />}
-        {data && !data.abierto && <Abrir listo={() => setResultado(null)} />}
-        {data?.abierto && <Abierta a={data.abierto} cerrada={setResultado} />}
+        <ElegirCaja titulo="¿Qué caja es esta?" />
+        {cajas && !caja && <p className="aviso">Elegí la caja. Queda guardada en este aparato.</p>}
+        {resultado && resultado.caja === caja?.nombre && <Arqueo t={resultado} />}
+        {caja && <UnaCaja key={caja.id} caja={caja} resultado={setResultado} />}
         {!!turnos.data?.length && (
           <section>
             <h2>Últimos cierres</h2>
             {turnos.data.map((t) => (
               <button key={t.id} className="tarjeta fila" onClick={() => setVer(t)}>
-                <span>{fechaHora(t.cerradoEn)}<br /><span className="tenue">Cobrado {dinero(t.totalCobrado)}</span></span>
+                <span><b>{t.caja}</b> · {fechaHora(t.cerradoEn)}<br /><span className="tenue">Cobrado {dinero(t.totalCobrado)}</span></span>
                 <span className="llenar" />
                 <Diferencia d={t.diferencia} />
               </button>
             ))}
           </section>
         )}
-      {ver && <Modal titulo={`Cierre del ${fechaHora(ver.cerradoEn)}`} cerrar={() => setVer(null)}><Arqueo t={ver} /></Modal>}
+      {ver && <Modal titulo={`${ver.caja} · Cierre del ${fechaHora(ver.cerradoEn)}`} cerrar={() => setVer(null)}><Arqueo t={ver} /></Modal>}
     </>
   );
+}
+
+function UnaCaja({ caja, resultado }: { caja: CajaResumen; resultado: (t: Turno | null) => void }) {
+  const { data, error } = useQuery({ queryKey: ['caja', caja.id], queryFn: () => api<{ abierto: Abierta | null }>(`/caja?caja=${caja.id}`) });
+  if (!data) return <Aviso error={error} />;
+  return data.abierto ? <Abierta caja={caja} a={data.abierto} cerrada={resultado} /> : <Abrir caja={caja} listo={() => resultado(null)} />;
 }
 
 function Diferencia({ d }: { d: number }) {
@@ -97,27 +107,27 @@ function Diferencia({ d }: { d: number }) {
   return <span className={`chip ${d < 0 ? 'rojo' : 'pendiente'}`}>{d < 0 ? `Falta ${dinero(-d)}` : `Sobra ${dinero(d)}`}</span>;
 }
 
-function Abrir({ listo }: { listo: () => void }) {
+function Abrir({ caja, listo }: { caja: CajaResumen; listo: () => void }) {
   const qc = useQueryClient();
   const [fondo, setFondo] = useState('');
   const abrir = useMutation({
-    mutationFn: () => enviar('/caja/abrir', { fondo: aCentavos(fondo) }),
+    mutationFn: () => enviar('/caja/abrir', { cajaId: caja.id, fondo: aCentavos(fondo) }),
     onSuccess: () => { setFondo(''); listo(); },
     onSettled: () => qc.invalidateQueries(),
   });
   return (
     <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); abrir.mutate(); }}>
-      <h2>La caja está cerrada</h2>
-      <p className="tenue">Mientras la caja esté cerrada nadie puede cobrar.</p>
+      <h2>{caja.nombre} está cerrada</h2>
+      <p className="tenue">Mientras esté cerrada, nadie puede cobrar en esta caja.</p>
       <label>Fondo inicial en efectivo (Gs.)<input inputMode="numeric" required value={fondo} placeholder="0"
         onChange={(e) => setFondo(soloNumeros(e.target.value))} /></label>
       <Aviso error={abrir.error} />
-      <button className="grande" disabled={abrir.isPending || fondo === ''}>Abrir caja</button>
+      <button className="grande" disabled={abrir.isPending || fondo === ''}>Abrir {caja.nombre}</button>
     </form>
   );
 }
 
-function Abierta({ a, cerrada }: { a: Abierta; cerrada: (t: Turno) => void }) {
+function Abierta({ caja, a, cerrada }: { caja: CajaResumen; a: Abierta; cerrada: (t: Turno) => void }) {
   const dinero = useDinero();
   const qc = useQueryClient();
   const [monto, setMonto] = useState('');
@@ -131,19 +141,19 @@ function Abierta({ a, cerrada }: { a: Abierta; cerrada: (t: Turno) => void }) {
   // Antes de confirmar se vuelve a pedir la lista: el aviso tiene que ser el del momento.
   const revisar = useMutation({ mutationFn: () => cuentas.refetch({ throwOnError: true }), onSuccess: () => setConfirmar(true) });
   const retiro = useMutation({
-    mutationFn: () => enviar('/caja/retiros', { monto: aCentavos(monto), motivo }),
+    mutationFn: () => enviar('/caja/retiros', { cajaId: caja.id, monto: aCentavos(monto), motivo }),
     onSuccess: () => { setMonto(''); setMotivo(''); },
     onSettled: () => qc.invalidateQueries(),
   });
   const cerrar = useMutation({
-    mutationFn: () => enviar<Turno>('/caja/cerrar', { contado: aCentavos(contado), nota }),
+    mutationFn: () => enviar<Turno>('/caja/cerrar', { cajaId: caja.id, contado: aCentavos(contado), nota }),
     onSuccess: (t) => { cerrada(t); setContado(''); setNota(''); setConfirmar(false); },
     onSettled: () => qc.invalidateQueries(),
   });
   return (
     <>
       <section className="tarjeta">
-        <header><h2>Caja abierta</h2><span className="chip atendido">Abierta</span></header>
+        <header><h2>{caja.nombre}</h2><span className="chip atendido">Abierta</span></header>
         <p className="tenue">Desde {fechaHora(a.abiertoEn)} · abrió {a.abiertoPor}</p>
         <div className="datos">
           <div className="dato"><span className="tenue">Fondo inicial</span><b>{dinero(a.fondo)}</b></div>
@@ -159,7 +169,7 @@ function Abierta({ a, cerrada }: { a: Abierta; cerrada: (t: Turno) => void }) {
         <p className="tenue">El efectivo se muestra al cerrar, después de contarlo.</p>
         <Correcciones lista={a.correcciones} />
         <button className="suave" onClick={() => setCorregir(true)}>Corregir un cobro…</button>
-        {corregir && <CorregirCobro cerrar={() => setCorregir(false)} />}
+        {corregir && <CorregirCobro cajaId={caja.id} cerrar={() => setCorregir(false)} />}
       </section>
 
       <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); retiro.mutate(); }}>
@@ -175,7 +185,7 @@ function Abierta({ a, cerrada }: { a: Abierta; cerrada: (t: Turno) => void }) {
       </form>
 
       <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); if (confirmar) cerrar.mutate(); else revisar.mutate(); }}>
-        <b>Cerrar caja</b>
+        <b>Cerrar {caja.nombre}</b>
         <p className="tenue">Contá todo el efectivo de la caja (incluido el fondo) y anotá el total.</p>
         <label>Efectivo contado (Gs.)<input inputMode="numeric" required value={contado}
           onChange={(e) => { setContado(soloNumeros(e.target.value)); setConfirmar(false); }} /></label>
@@ -188,12 +198,12 @@ function Abierta({ a, cerrada }: { a: Abierta; cerrada: (t: Turno) => void }) {
                 <span>{nombrePosto(c.posto)}{c.pendientes > 0 && ` (${c.pendientes} sin entregar)`}</span><span>{dinero(c.total)}</span>
               </div>
             ))}
-            <p>Si cerrás igual, no se pierden: se cobran cuando se vuelva a abrir la caja.</p>
+            <p>Si cerrás igual, no se pierden: se cobran en otra caja abierta, o cuando se vuelva a abrir una.</p>
           </div>
         )}
         <Aviso error={revisar.error ?? cerrar.error} />
         <button className={confirmar ? 'grande peligro' : 'grande'} disabled={revisar.isPending || cerrar.isPending || contado === ''}>
-          {confirmar ? `${sinCobrar.length ? 'Cerrar igual' : 'Confirmar cierre'} con ${dinero(aCentavos(contado))}` : 'Cerrar caja'}
+          {confirmar ? `${sinCobrar.length ? 'Cerrar igual' : 'Confirmar cierre'} con ${dinero(aCentavos(contado))}` : `Cerrar ${caja.nombre}`}
         </button>
       </form>
     </>
@@ -205,7 +215,7 @@ function Arqueo({ t }: { t: Turno }) {
   const dinero = useDinero();
   return (
     <section className="tarjeta">
-      <header><h2>Arqueo</h2><Diferencia d={t.diferencia} /></header>
+      <header><h2>Arqueo · {t.caja}</h2><Diferencia d={t.diferencia} /></header>
       <p className="tenue">{fechaHora(t.abiertoEn)} a {fechaHora(t.cerradoEn)} · abrió {t.abiertoPor}, cerró {t.cerradoPor}</p>
       <div className="linea"><span>Fondo inicial</span><span>{dinero(t.fondo)}</span></div>
       <div className="linea"><span>+ Cobrado en efectivo</span><span>{dinero(t.efectivoCobrado)}</span></div>
