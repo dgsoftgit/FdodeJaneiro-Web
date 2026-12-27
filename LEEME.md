@@ -40,6 +40,11 @@ Cada caja tiene su fondo, su cierre y su arqueo. Al cobrar se elige en qué caja
 En Admin, Impresoras se elige la impresora de cada caja. La maneja un programa chico instalado en la PC de esa caja (Windows): se descarga de ahí mismo, se conecta por WebSocket y manda el ticket (ESC/POS, 80 mm) a la impresora de Windows, sea USB o de red. El texto del programa está en `src/worker/impresion/programa.ts` y el diseño del ticket en `src/worker/impresion/ticket.ts`.
 El ticket de cuenta no es una factura.
 
+## Respaldo
+Admin, Configuración: descargar y restaurar. Restaurar reemplaza todos los datos (entero o nada), borra las sesiones y antes baja una copia de lo actual. Sirven los respaldos de versiones anteriores.
+Cada fila cargada gasta 1 + sus índices del límite diario de escritura, y cada fila borrada 1: si no entra (80.000), la pantalla ofrece cargar solo el historial reciente (`src/compartido/respaldo.ts`).
+La caja cerrada avisa si hace un día o más que no se descarga uno.
+
 ## Stock
 Hoy no limita los pedidos: se registran igual y el stock puede quedar negativo. Se cambia en Admin, Configuración ("No aceptar pedidos sin stock").
 

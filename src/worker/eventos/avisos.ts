@@ -42,7 +42,8 @@ export class Avisos {
     return this.ctx.getWebSockets(canal).some((ws) => ws.readyState === WebSocket.OPEN);
   }
 
-  cortar(canal: string) {
+  /** Sin canal, corta a todos. */
+  cortar(canal?: string) {
     for (const ws of this.ctx.getWebSockets(canal)) {
       try { ws.close(1000, 'fin'); } catch { /* ya cerrado */ }
     }

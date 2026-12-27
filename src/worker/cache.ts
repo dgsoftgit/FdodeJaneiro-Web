@@ -25,6 +25,6 @@ export class Cache {
   readonly items = new Map<number, unknown[]>();
   olvidarItems(pedidoId: number) { this.items.delete(pedidoId); }
 
-  /** Solo para pruebas que cambian la base por fuera de la API. */
+  /** Despues de restaurar un respaldo, y en las pruebas que cambian la base por fuera de la API. */
   vaciarTodo() { this.datos.clear(); this.items.clear(); }
 }

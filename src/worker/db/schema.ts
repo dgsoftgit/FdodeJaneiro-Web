@@ -300,6 +300,8 @@ export const configuracion = sqliteTable('configuracion', {
   husoHorario: integer('huso_horario').notNull().default(-3),
   /** Prendido: no se aceptan pedidos sin stock. Apagado: se registran igual y el stock puede quedar negativo. */
   controlStock: integer('control_stock', { mode: 'boolean' }).notNull().default(false),
+  /** Cuando se descargo el ultimo respaldo, para avisar si hace mucho. */
+  ultimoRespaldo: fecha('ultimo_respaldo'),
 }, (t) => [check('configuracion_unica', sql`${t.id} = 1`)]);
 
 /**

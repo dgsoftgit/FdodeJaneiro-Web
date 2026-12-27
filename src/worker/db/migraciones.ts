@@ -99,5 +99,11 @@ export const MIGRACIONES: { nombre: string; pasos: string[] }[] = [
       "ALTER TABLE `turnos_caja` ADD `caja_id` integer DEFAULT 1 NOT NULL;",
       "CREATE UNIQUE INDEX `una_caja_abierta` ON `turnos_caja` (`caja_id`) WHERE \"turnos_caja\".\"cerrado_en\" is null;"
     ]
+  },
+  {
+    "nombre": "0006_ultimo_respaldo",
+    "pasos": [
+      "ALTER TABLE `configuracion` ADD `ultimo_respaldo` integer;"
+    ]
   }
 ];

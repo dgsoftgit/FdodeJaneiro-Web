@@ -39,7 +39,7 @@ export function carta(db: Base, imagenes: Imagenes) {
 }
 
 export const leerConfig = (db: Base) => {
-  const { husoHorario: _, ...c } = db.select().from(configuracion).get()!;
+  const { husoHorario: _h, ultimoRespaldo: _u, ...c } = db.select().from(configuracion).get()!;
   return c;
 };
 

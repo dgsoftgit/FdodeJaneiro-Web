@@ -1,0 +1,1 @@
+ALTER TABLE `configuracion` ADD `ultimo_respaldo` integer;

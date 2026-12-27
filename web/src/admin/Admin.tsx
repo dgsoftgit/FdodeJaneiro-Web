@@ -5,6 +5,7 @@ import { api, enviar, horaCorta, MOSTRADORES, nombrePosto, POSTOS_ESPECIALES, us
 import { Anular, Aviso, DetallePedido, MoverCuenta, Encabezado, Modal } from '../compartido/ui.tsx';
 import Facturacion from './Facturacion.tsx';
 import Impresoras from './Impresoras.tsx';
+import Respaldos from './Respaldo.tsx';
 
 type Categoria = { id: number; nombre: string; orden: number; sector: 'barra' | 'cocina' };
 type Receta = { insumoId: number; cantidad: number };
@@ -36,7 +37,7 @@ function Formulario({ guardar, listo, boton = 'Guardar', children }: {
 const SECCIONES = [['', 'Postos'], ['carta', 'Carta'], ['stock', 'Stock'], ['usuarios', 'Usuarios'], ['impresoras', 'Impresoras'], ['facturacion', 'Facturación'], ['config', 'Configuración']] as const;
 
 export default function Admin() {
-  const conectado = useAvisos({ tickets: ['cuentas', 'cuenta'], stock: ['insumos', 'movimientos', 'carta'], carta: ['carta'], config: ['config'], caja: ['impresoras'] });
+  const conectado = useAvisos({ tickets: ['cuentas', 'cuenta'], stock: ['insumos', 'movimientos', 'carta'], carta: ['carta'], config: ['config'], caja: ['impresoras', 'respaldo'] });
   return (
     <div className="ancho">
       <Encabezado titulo="Administración" conectado={conectado}>
@@ -357,9 +358,7 @@ function Configuracion() {
         <label><input name="controlStock" type="checkbox" defaultChecked={data.controlStock} /> No aceptar pedidos sin stock</label>
         <p className="tenue">Si está apagado, los pedidos se registran igual y el stock puede quedar en negativo.</p>
       </Formulario>
-      <h3>Respaldo</h3>
-      <p className="tenue">Descarga todos los datos del bar (carta, stock, usuarios, pedidos, cobros y caja) en un archivo. Guardalo en un lugar seguro.</p>
-      <a className="boton" href="/api/admin/respaldo" download>Descargar respaldo</a>
+      <Respaldos />
     </section>
   );
 }

@@ -43,6 +43,13 @@
       "when": 1798387215960,
       "tag": "0005_cajas_e_impresoras",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798388412110,
+      "tag": "0006_ultimo_respaldo",
+      "breakpoints": true
     }
   ]
 }

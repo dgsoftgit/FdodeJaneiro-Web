@@ -4,6 +4,8 @@ import { cuerpo, type App, type Bar } from '../contexto.ts';
 import { enLotes, filasPorLote } from '../db/lotes.ts';
 import { categorias, configuracion, datosFiscales, insumos, movimientosStock, productos, recetas } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
+import { SISTEMA } from '../../compartido/respaldo.ts';
+import { costoRestaurar, restaurar } from './restaurar.ts';
 
 /** Tablas que van en el respaldo. Las sesiones y los intentos de login no: se rehacen solos. */
 export const TABLAS_RESPALDO = [
@@ -30,7 +32,9 @@ const esquemaCarta = z.object({
   datosFiscales: z.record(z.string(), z.unknown()),
 });
 
-export function rutasRespaldo(app: App, { db, avisos, env, consumo }: Bar) {
+const LIMITE_ARCHIVO = 25 * 1024 * 1024;
+
+export function rutasRespaldo(app: App, { db, avisos, cache, env, consumo }: Bar) {
   // Cuanto se gasto del plan gratis desde que el objeto arranco.
   app.get('/api/admin/consumo', (c) => {
     exigirRol(db, c, 'admin', 'gerencia');
@@ -42,8 +46,34 @@ export function rutasRespaldo(app: App, { db, avisos, env, consumo }: Bar) {
     exigirRol(db, c, 'admin');
     const sql = (db as unknown as { $client: DurableObjectStorage }).$client.sql;
     const tablas = Object.fromEntries(TABLAS_RESPALDO.map((t) => [t, sql.exec(`select * from ${t}`).toArray()]));
+    db.update(configuracion).set({ ultimoRespaldo: new Date() }).run();
+    avisos.emitir('caja');
     c.header('content-disposition', `attachment; filename="fdodejaneiro-web-${new Date().toISOString().slice(0, 10)}.json"`);
-    return c.json({ sistema: 'FdodeJaneiro Web', url: env.PUBLIC_URL, creado: new Date().toISOString(), tablas });
+    return c.json({ sistema: SISTEMA, url: env.PUBLIC_URL, creado: new Date().toISOString(), tablas });
+  });
+
+  // La caja avisa si hace mucho que no se descarga uno.
+  app.get('/api/respaldo/ultimo', (c) => {
+    exigirRol(db, c, 'cajero', 'admin');
+    return c.json({ ultimo: db.select({ u: configuracion.ultimoRespaldo }).from(configuracion).get()?.u ?? null });
+  });
+
+  app.get('/api/admin/restaurar/costo', (c) => {
+    exigirRol(db, c, 'admin');
+    return c.json(costoRestaurar(db));
+  });
+
+  // Reemplaza todos los datos. Las sesiones se borran: los usuarios del respaldo pueden ser otros.
+  app.post('/api/admin/restaurar', async (c) => {
+    // Se mira el permiso antes de leer un archivo grande, y otra vez despues de la espera.
+    exigirRol(db, c, 'admin');
+    if (Number(c.req.header('content-length') ?? 0) > LIMITE_ARCHIVO) throw new ErrorNegocio(413, 'respaldo_grande', 'Ese archivo es demasiado grande.');
+    const datos: unknown = await c.req.json().catch(() => null);
+    exigirRol(db, c, 'admin');
+    restaurar(db, datos);
+    cache.vaciarTodo();
+    avisos.cortar();
+    return c.json({ ok: true });
   });
 
   // Una sola vez: pasa la carta y la configuracion del sistema local. Si ya hay carta, se rechaza.

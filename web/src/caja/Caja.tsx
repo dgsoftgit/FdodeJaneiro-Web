@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, enviar, FORMAS_PAGO, horaCorta, nombrePosto, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
+import { ahora, api, enviar, FORMAS_PAGO, horaCorta, nombrePosto, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
 import { Atencion, useCuentas, useTickets, type Cobrando, type Vista } from '../compartido/Atencion.tsx';
 import { ElegirCaja, useCajas, type CajaResumen } from '../compartido/Cajas.tsx';
 import { aCentavos, soloNumeros } from '../compartido/Pago.tsx';
@@ -23,7 +23,7 @@ const fechaHora = (iso: string) => `${new Date(iso).toLocaleDateString('es-PY')}
 
 /** El cajero atiende y cobra los Postos ademas de manejar la caja; el admin solo ve la caja. */
 export default function Caja() {
-  const conectado = useAvisos({ caja: ['caja', 'cajas', 'turnos'], tickets: ['caja', 'tickets', 'cuentas', 'cuenta'], config: ['config'] });
+  const conectado = useAvisos({ caja: ['caja', 'cajas', 'turnos', 'respaldo'], tickets: ['caja', 'tickets', 'cuentas', 'cuenta'], config: ['config'] });
   const esCajero = useYo().data?.usuario?.rol === 'cajero';
   return (
     <div className="movil">
@@ -77,6 +77,7 @@ function Turnos() {
         <ElegirCaja titulo="¿Qué caja es esta?" />
         {cajas && !caja && <p className="aviso">Elegí la caja. Queda guardada en este aparato.</p>}
         {resultado && resultado.caja === caja?.nombre && <Arqueo t={resultado} />}
+        {caja && !caja.abierta && <AvisoRespaldo />}
         {caja && <UnaCaja key={caja.id} caja={caja} resultado={setResultado} />}
         {!!turnos.data?.length && (
           <section>
@@ -92,6 +93,23 @@ function Turnos() {
         )}
       {ver && <Modal titulo={`${ver.caja} · Cierre del ${fechaHora(ver.cerradoEn)}`} cerrar={() => setVer(null)}><Arqueo t={ver} /></Modal>}
     </>
+  );
+}
+
+/** Con la caja cerrada, avisa si hace un dia o mas que no se descarga un respaldo. */
+function AvisoRespaldo() {
+  const esAdmin = useYo().data?.usuario?.rol === 'admin';
+  const { data, refetch } = useQuery({ queryKey: ['respaldo'], queryFn: () => api<{ ultimo: string | null }>('/respaldo/ultimo') });
+  if (!data) return null;
+  const dias = data.ultimo ? Math.floor((ahora() - Date.parse(data.ultimo)) / 86_400_000) : null;
+  if (dias === 0) return null;
+  return (
+    <div className="aviso" role="status">
+      <b>{dias === null ? 'No hay registro de ningún respaldo descargado.' : dias === 1 ? 'Hace 1 día que no se descarga un respaldo.' : `Hace ${dias} días que no se descarga un respaldo.`}</b>
+      {esAdmin
+        ? <p><a className="boton" href="/api/admin/respaldo" download onClick={() => setTimeout(() => refetch(), 3000)}>Descargar respaldo</a></p>
+        : <p>Avisale al encargado: se descarga en Administración, Configuración.</p>}
+    </div>
   );
 }
 
