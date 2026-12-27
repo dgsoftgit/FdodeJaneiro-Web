@@ -7,6 +7,7 @@ import { cuerpo, type App, type Bar } from '../contexto.ts';
 import type { Base } from '../db/conexion.ts';
 import { categorias, configuracion, pedidos, postos, productos } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
+import { cajaDePosto } from '../../compartido/postos.ts';
 import type { Imagenes } from '../carta/imagenes.ts';
 import { agotados, controlaStock } from '../stock/stock.ts';
 import { anular, atender, cancelar, crearPedido, esquemaPedido, ticketsPendientes } from './pedidos.ts';
@@ -54,9 +55,9 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
 
   app.get('/api/config', (c) => c.json(cache.obtener('config', () => leerConfig(db))));
 
-  // ---- Mozo: carga pedidos para una mesa o un Posto de mostrador
+  // ---- Carga de pedidos: el mozo para cualquier Posto; el cajero solo para el Posto de una caja
   app.get('/api/mozo/carta', (c) => {
-    exigirRol(db, c, 'mozo');
+    exigirRol(db, c, 'mozo', 'cajero');
     return c.json({ categorias: laCarta() });
   });
 
@@ -64,8 +65,10 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
 
   app.post('/api/postos/:numero/pedidos', async (c) => {
     const datos = await cuerpo(c);
-    const u = exigirRol(db, c, 'mozo');
-    const p = buscarPosto(numeroDe(c.req.param('numero')));
+    const u = exigirRol(db, c, 'mozo', 'cajero');
+    const numero = numeroDe(c.req.param('numero'));
+    if (u.rol === 'cajero' && !cajaDePosto(numero)) throw new ErrorNegocio(403, 'sin_permiso', 'En la caja solo se cargan pedidos en el Posto de la caja.');
+    const p = buscarPosto(numero);
     const r = crearPedido(db, { mozoId: u.id, postoId: p.id }, esquemaPedido.parse(datos));
     if (!r.repetido) { avisos.emitir('tickets'); avisos.emitir('stock'); }
     if (r.cambioCarta) avisos.emitir('carta');

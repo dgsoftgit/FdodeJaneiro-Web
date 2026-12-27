@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ESPECIALES, nombrePosto } from '../../../src/compartido/postos.ts';
+import { cajaDePosto, ESPECIALES, nombrePosto, postoDeCaja } from '../../../src/compartido/postos.ts';
 
 export class ErrorApi extends Error {
   estado: number;
@@ -162,7 +162,7 @@ export type Usuario = { id: number; usuario: string; nombre: string; rol: 'admin
 export const MESAS = 200;
 export const MOSTRADORES = [501, 502, 503, 504, 505];
 export const POSTOS_ESPECIALES = Object.keys(ESPECIALES).map(Number);
-export { nombrePosto };
+export { cajaDePosto, nombrePosto, postoDeCaja };
 
 export type FormaPago = 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'qr';
 export const FORMAS_PAGO: Record<FormaPago, string> = {

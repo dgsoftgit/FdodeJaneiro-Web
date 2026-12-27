@@ -10,6 +10,7 @@ import { cajas, configuracion, cuentas, impresiones, pcs, postos } from '../db/s
 import { ErrorNegocio } from '../errores.ts';
 import { pedidosDeCuenta } from '../pedidos/pedidos.ts';
 import { idDe } from '../pedidos/rutas.ts';
+import { crearPostoDeCaja } from '../db/seed.ts';
 import { nombrePosto } from '../../compartido/postos.ts';
 import { programaPara } from './programa.ts';
 import { ticketCuenta, ticketPrueba } from './ticket.ts';
@@ -77,7 +78,12 @@ export function rutasImpresion(app: App, { db, avisos, env }: Bar) {
   app.post('/api/admin/cajas', async (c) => {
     const datos = await cuerpo(c);
     admin(c);
-    const r = db.insert(cajas).values(z.object({ nombre }).parse(datos)).returning({ id: cajas.id }).get();
+    const nueva = z.object({ nombre }).parse(datos);
+    const r = db.transaction((tx) => {
+      const caja = tx.insert(cajas).values(nueva).returning({ id: cajas.id }).get();
+      crearPostoDeCaja(tx, caja.id);
+      return caja;
+    });
     avisos.emitir('caja');
     return c.json(r);
   });

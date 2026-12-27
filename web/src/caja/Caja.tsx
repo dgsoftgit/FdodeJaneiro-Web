@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ahora, api, enviar, FORMAS_PAGO, horaCorta, nombrePosto, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
-import { Atencion, useCuentas, useTickets, type Cobrando, type Vista } from '../compartido/Atencion.tsx';
+import { ahora, api, cajaDePosto, enviar, FORMAS_PAGO, horaCorta, nombrePosto, postoDeCaja, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
+import { Atencion, deOtraCaja, PostoCaja, useCuentas, useTickets, type Cobrando, type Vista } from '../compartido/Atencion.tsx';
 import { ElegirCaja, useCajas, type CajaResumen } from '../compartido/Cajas.tsx';
 import { aCentavos, soloNumeros } from '../compartido/Pago.tsx';
 import { Aviso, Encabezado, Modal, useYo } from '../compartido/ui.tsx';
@@ -43,6 +43,7 @@ function CajaYPostos() {
   // Se decide una sola vez al entrar: despues la pantalla cambia solo si se toca un boton.
   if (cajas && !elegida) setVista(caja?.abierta ? 'pendientes' : 'caja');
   const vista = elegida ?? 'pendientes';
+  const deAca = <T extends { posto: number }>(l: T[] | undefined) => (l ?? []).filter((x) => !deOtraCaja(x.posto, caja?.id)).length;
   const boton = (v: Vista | 'caja', texto: string) =>
     <button className={vista === v ? '' : 'suave'} onClick={() => setVista(v)}>{texto}</button>;
   return (
@@ -56,8 +57,8 @@ function CajaYPostos() {
         )}
       </main>
       <nav className="pie">
-        {boton('pendientes', `Pendientes (${tickets.data?.length ?? 0})`)}
-        {boton('cuentas', `Cuentas (${cuentas.data?.length ?? 0})`)}
+        {boton('pendientes', `Pendientes (${deAca(tickets.data)})`)}
+        {boton('cuentas', `Cuentas (${deAca(cuentas.data)})`)}
         {boton('caja', caja?.nombre ?? 'Caja')}
       </nav>
     </>
@@ -67,6 +68,7 @@ function CajaYPostos() {
 /** Abrir y cerrar la caja, retiros y ultimos cierres. */
 function Turnos() {
   const { cajas, caja, error } = useCajas();
+  const esCajero = useYo().data?.usuario?.rol === 'cajero';
   const turnos = useQuery({ queryKey: ['turnos'], queryFn: () => api<Turno[]>('/caja/turnos') });
   const [resultado, setResultado] = useState<Turno | null>(null);
   const [ver, setVer] = useState<Turno | null>(null);
@@ -76,6 +78,7 @@ function Turnos() {
         <Aviso error={error ?? turnos.error} />
         <ElegirCaja titulo="¿Qué caja es esta?" />
         {cajas && !caja && <p className="aviso">Elegí la caja. Queda guardada en este aparato.</p>}
+        {caja && esCajero && cajaDePosto(postoDeCaja(caja.id)) && <PostoCaja key={`posto-${caja.id}`} posto={postoDeCaja(caja.id)} abierta={caja.abierta} />}
         {resultado && resultado.caja === caja?.nombre && <Arqueo t={resultado} />}
         {caja && !caja.abierta && <AvisoRespaldo />}
         {caja && <UnaCaja key={caja.id} caja={caja} resultado={setResultado} />}
@@ -155,7 +158,7 @@ function Abierta({ caja, a, cerrada }: { caja: CajaResumen; a: Abierta; cerrada:
   const [confirmar, setConfirmar] = useState(false);
   const [corregir, setCorregir] = useState(false);
   const cuentas = useCuentas();
-  const sinCobrar = (cuentas.data ?? []).filter((c) => c.total > 0 || c.pendientes > 0);
+  const sinCobrar = (cuentas.data ?? []).filter((c) => !deOtraCaja(c.posto, caja.id) && (c.total > 0 || c.pendientes > 0));
   // Antes de confirmar se vuelve a pedir la lista: el aviso tiene que ser el del momento.
   const revisar = useMutation({ mutationFn: () => cuentas.refetch({ throwOnError: true }), onSuccess: () => setConfirmar(true) });
   const retiro = useMutation({
@@ -216,7 +219,8 @@ function Abierta({ caja, a, cerrada }: { caja: CajaResumen; a: Abierta; cerrada:
                 <span>{nombrePosto(c.posto)}{c.pendientes > 0 && ` (${c.pendientes} sin entregar)`}</span><span>{dinero(c.total)}</span>
               </div>
             ))}
-            <p>Si cerrás igual, no se pierden: se cobran en otra caja abierta, o cuando se vuelva a abrir una.</p>
+            <p>Si cerrás igual, no se pierden: se cobran en otra caja abierta, o cuando se vuelva a abrir una.
+              {sinCobrar.some((c) => cajaDePosto(c.posto)) && ` La de ${nombrePosto(postoDeCaja(caja.id))} solo se ve en ${caja.nombre}.`}</p>
           </div>
         )}
         <Aviso error={revisar.error ?? cerrar.error} />

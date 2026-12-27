@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, Route, Routes } from 'react-router';
-import { api, enviar, horaCorta, MOSTRADORES, nombrePosto, POSTOS_ESPECIALES, useAvisos, useDinero, type Config, type Cuenta, type Pedido, type Usuario } from '../compartido/api.ts';
+import { api, cajaDePosto, enviar, horaCorta, MOSTRADORES, nombrePosto, POSTOS_ESPECIALES, useAvisos, useDinero, type Config, type Cuenta, type Pedido, type Usuario } from '../compartido/api.ts';
 import { Anular, Aviso, DetallePedido, MoverCuenta, Encabezado, Modal } from '../compartido/ui.tsx';
 import Facturacion from './Facturacion.tsx';
 import Impresoras from './Impresoras.tsx';
@@ -77,7 +77,7 @@ function Mapa() {
           return (
             <button key={p.id} className={`posto ${c ? (c.pendientes ? 'pendiente' : 'abierta') : ''} ${p.activo ? '' : 'inactivo'}`} onClick={() => setVer(p)}
               aria-label={`${nombrePosto(p.numero)}${c ? `, ${c.pendientes} pendientes, ${dinero(c.total)}` : ''}${p.activo ? '' : ', desactivado'}`}>
-              {POSTOS_ESPECIALES.includes(p.numero) ? <small><b>{nombrePosto(p.numero)}</b></small>
+              {POSTOS_ESPECIALES.includes(p.numero) || cajaDePosto(p.numero) ? <small><b>{nombrePosto(p.numero)}</b></small>
                 : <b>{MOSTRADORES.includes(p.numero) ? `M${MOSTRADORES.indexOf(p.numero) + 1}` : p.numero}</b>}{c && <small>{dinero(c.total)}</small>}
             </button>
           );

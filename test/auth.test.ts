@@ -14,7 +14,7 @@ test('seed repetible: no duplica Postos; el admin inicial se crea una sola vez',
   const antes = await enBar((db) => db.select().from(postos).orderBy(postos.id).all());
   await enBar((db) => sembrar(db));
   expect(await enBar((db) => db.select().from(postos).orderBy(postos.id).all())).toEqual(antes);
-  expect(antes.length).toBe(208); // 200 mesas + 5 de mostrador + 3 especiales
+  expect(antes.length).toBe(210); // 200 mesas + 5 de mostrador + 3 especiales + 2 cajas
   // Los especiales (Mateo, Grupo, Invitado Especial) aceptan pedidos.
   await enBar((db) => sembrar(db));
   const m = await personal('mozo');

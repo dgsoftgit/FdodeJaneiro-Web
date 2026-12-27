@@ -29,6 +29,8 @@ Dirección: https://fdodejaneiro-bar.dgsoftpy.workers.dev
 Mesas 1 a 200, mostradores 501 a 505 y especiales 506 a 508 (Mateo, Grupo e Invitado Especial; los nombres están en `src/compartido/postos.ts`). La cantidad de mesas está en `MESAS` (`src/worker/db/seed.ts` y `web/src/compartido/api.ts`).
 El pedido por QR se dio de baja: los pedidos los carga el mozo. Las mesas 201 a 500 quedaron desactivadas, con su historial.
 
+**Posto de cada caja** (509 a 520: caja 1 a 12): se crea solo con la caja. El cajero carga pedidos únicamente ahí, y cada caja ve solo el suyo.
+
 **Mis Postos**: el sistema aprende qué mesas atiende cada mozo (al cargar, entregar o cobrar) y le muestra hasta 12 botones para cargar el pedido directo. Lo aprendido pierde la mitad de su peso cada 12 horas (`src/worker/pedidos/zonas.ts`).
 
 ## Corregir un cobro

@@ -41,7 +41,7 @@ export const intentos = sqliteTable('intentos', {
 
 export const postos = sqliteTable('postos', {
   id: id(),
-  /** 1 a 200: mesas. 201 a 500: dadas de baja. 501 a 505: mostrador (ventas en la barra, sin mesa). 506 a 508: especiales, con nombre. */
+  /** 1 a 200: mesas. 201 a 500: dadas de baja. 501 a 505: mostrador (ventas en la barra, sin mesa). 506 a 508: especiales, con nombre. 509 a 520: el de cada caja. */
   numero: integer().notNull().unique(),
   /** Sin uso desde que se dio de baja el pedido por QR; se conserva para no rehacer la tabla. */
   token: text().notNull().unique(),
