@@ -31,6 +31,9 @@ El pedido por QR se dio de baja: los pedidos los carga el mozo. Las mesas 201 a 
 
 **Mis Postos**: el sistema aprende qué mesas atiende cada mozo (al cargar, entregar o cobrar) y le muestra hasta 12 botones para cargar el pedido directo. Lo aprendido pierde la mitad de su peso cada 12 horas (`src/worker/pedidos/zonas.ts`).
 
+## Corregir un cobro
+En Caja, "Corregir un cobro": el cajero o el encargado cambian la forma de pago o reabren la cuenta, con motivo. Solo mientras siga abierta la caja en que se cobró. Las correcciones se ven en el arqueo (`src/worker/caja/correcciones.ts`).
+
 ## Stock
 Hoy no limita los pedidos: se registran igual y el stock puede quedar negativo. Se cambia en Admin, Configuración ("No aceptar pedidos sin stock").
 

@@ -76,5 +76,13 @@ export const MIGRACIONES: { nombre: string; pasos: string[] }[] = [
       "DROP TABLE `insumos_copia`;",
       "CREATE UNIQUE INDEX `insumos_nombre_unique` ON `insumos` (`nombre`);"
     ]
+  },
+  {
+    "nombre": "0004_corregir_cobros",
+    "pasos": [
+      "CREATE TABLE `correcciones_cobro` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`cuenta_id` integer NOT NULL,\n\t`turno_id` integer NOT NULL,\n\t`tipo` text NOT NULL,\n\t`antes` text NOT NULL,\n\t`despues` text NOT NULL,\n\t`motivo` text NOT NULL,\n\t`usuario_id` integer NOT NULL,\n\t`creado_en` integer NOT NULL,\n\tFOREIGN KEY (`cuenta_id`) REFERENCES `cuentas`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`turno_id`) REFERENCES `turnos_caja`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON UPDATE no action ON DELETE no action\n);",
+      "CREATE INDEX `correcciones_turno` ON `correcciones_cobro` (`turno_id`);",
+      "CREATE INDEX `correcciones_cuenta` ON `correcciones_cobro` (`cuenta_id`);"
+    ]
   }
 ];

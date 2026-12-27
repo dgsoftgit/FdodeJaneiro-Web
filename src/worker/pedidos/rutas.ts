@@ -1,7 +1,8 @@
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { exigirRol } from '../auth/rutas.ts';
-import { cobrar, cuentaAbierta, cuentasAbiertas, moverCuenta } from '../cuentas/cuentas.ts';
+import { cobrar, cuentaAbierta, cuentasAbiertas, moverCuenta, quienCobro } from '../cuentas/cuentas.ts';
+import { esquemaPagos } from '../cuentas/pagos.ts';
 import { cuerpo, type App, type Bar } from '../contexto.ts';
 import type { Base } from '../db/conexion.ts';
 import { categorias, configuracion, pedidos, postos, productos } from '../db/schema.ts';
@@ -15,13 +16,8 @@ export const idDe = (v: string | undefined) => z.coerce.number().int().positive(
 export const numeroDe = (v: string | undefined) => z.coerce.number().int().min(1).max(520).parse(v);
 const esquemaCobro = z.object({
   totalEsperado: z.int().min(0),
-  // Montos en centavos, como los precios. Con total 0 (todo cancelado) no hace falta ningun pago.
-  pagos: z.array(z.object({
-    forma: z.enum(['efectivo', 'debito', 'credito', 'transferencia', 'qr']),
-    monto: z.int().positive(),
-    recibido: z.int().positive().optional(),
-  }).refine((p) => p.recibido === undefined || (p.forma === 'efectivo' && p.recibido >= p.monto),
-    'Lo recibido en efectivo no puede ser menos que el monto.')).max(10),
+  // Con total 0 (todo cancelado) no hace falta ningun pago.
+  pagos: esquemaPagos,
 });
 
 /** La carta que ve el mozo: solo productos activos, con foto y si estan agotados. */
@@ -86,6 +82,12 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     return c.json(cache.obtener('cuentas', () => cuentasAbiertas(db)));
   });
 
+  // La pantalla lo pide cuando la cuenta que tenia abierta desaparece: otro la cobro (o se movio, y devuelve null).
+  app.get('/api/cuentas/:id/cobro', (c) => {
+    exigirRol(db, c, 'mozo', 'cajero', 'admin');
+    return c.json(quienCobro(db, idDe(c.req.param('id'))));
+  });
+
   app.get('/api/postos/:numero/cuenta', (c) => {
     exigirRol(db, c, 'mozo', 'cajero', 'admin');
     const numero = numeroDe(c.req.param('numero'));
@@ -118,7 +120,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     if (!p) throw new ErrorNegocio(404, 'no_existe', 'Ese pedido no existe.');
     const r = cobrar(db, p.cuentaId, u.id, totalEsperado, pagos, id);
     if (!r.repetido) avisos.emitir('tickets');
-    return c.json({ repetido: r.repetido });
+    return c.json(r);
   });
 
   app.post('/api/cuentas/:id/cobrar', async (c) => {
@@ -127,7 +129,7 @@ export function rutasPedidos(app: App, bar: Bar & { imagenes: Imagenes }) {
     const x = esquemaCobro.parse(datos);
     const r = cobrar(db, idDe(c.req.param('id')), u.id, x.totalEsperado, x.pagos);
     if (!r.repetido) avisos.emitir('tickets');
-    return c.json({ repetido: r.repetido });
+    return c.json(r);
   });
 
   // Mozo (solo pedidos sin entregar) o encargado (mientras la cuenta este abierta).

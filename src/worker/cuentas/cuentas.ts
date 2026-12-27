@@ -1,10 +1,11 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Base, BaseOTx } from '../db/conexion.ts';
-import { cuentas, pagos, pedidos, postos } from '../db/schema.ts';
+import { correccionesCobro, cuentas, pedidos, postos, usuarios } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
 import { pedidosDeCuenta } from '../pedidos/pedidos.ts';
 import { turnoParaUsar } from '../caja/caja.ts';
 import { aprender } from '../pedidos/zonas.ts';
+import { controlarPagos, insertarPagos, type Pago } from './pagos.ts';
 import { recalcularCuenta, totalCuenta } from './resumen.ts';
 
 export { totalCuenta };
@@ -25,7 +26,12 @@ export function cuentasAbiertas(db: BaseOTx) {
     where cuentas.cerrada_en is null`).map((f) => ({ ...f, abiertaEn: new Date(f.abiertaEn) })).sort((x, y) => x.posto - y.posto);
 }
 
-export type Pago = { forma: 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'qr'; monto: number; recibido?: number };
+/** Quien cobro la cuenta y cuando; null si sigue abierta o ya no existe (se unio a otra). */
+export function quienCobro(db: BaseOTx, cuentaId: number) {
+  const c = db.select({ por: usuarios.nombre, en: cuentas.cerradaEn }).from(cuentas)
+    .leftJoin(usuarios, eq(usuarios.id, cuentas.cobradaPor)).where(eq(cuentas.id, cuentaId)).get();
+  return c?.en ? c : null;
+}
 
 /**
  * Cierra la cuenta y registra como se pago (una o varias formas que suman el total).
@@ -35,7 +41,7 @@ export function cobrar(db: Base, cuentaId: number, mozoId: number, totalEsperado
   return db.transaction((tx) => {
     const cuenta = tx.select().from(cuentas).where(eq(cuentas.id, cuentaId)).get();
     if (!cuenta) throw new ErrorNegocio(404, 'no_existe', 'Esa cuenta no existe.');
-    if (cuenta.cerradaEn) return { postoId: cuenta.postoId, repetido: true };
+    if (cuenta.cerradaEn) return { repetido: true, cobrada: quienCobro(tx, cuentaId) };
 
     const todos = tx.select({ id: pedidos.id, estado: pedidos.estado }).from(pedidos).where(eq(pedidos.cuentaId, cuentaId)).all();
     if (pedidoId !== undefined && todos.find((p) => p.id === pedidoId)?.estado === 'cancelado') {
@@ -52,11 +58,7 @@ export function cobrar(db: Base, cuentaId: number, mozoId: number, totalEsperado
     if (total !== totalEsperado) {
       throw new ErrorNegocio(409, 'total_cambio', 'La cuenta cambió. Revisá el nuevo total antes de cobrar.', { total });
     }
-    const pagado = formas.reduce((s, p) => s + p.monto, 0);
-    if (pagado !== total) {
-      throw new ErrorNegocio(400, 'pago_incompleto', pagado < total
-        ? 'Las formas de pago no cubren el total de la cuenta.' : 'Las formas de pago suman más que el total de la cuenta.', { total, pagado });
-    }
+    controlarPagos(total, formas);
     const ahora = new Date();
     if (pedidoId !== undefined) {
       tx.update(pedidos).set({ estado: 'atendido', atendidoEn: ahora, atendidoPor: mozoId })
@@ -64,14 +66,9 @@ export function cobrar(db: Base, cuentaId: number, mozoId: number, totalEsperado
     }
     tx.update(cuentas).set({ cerradaEn: ahora, cobradaPor: mozoId }).where(eq(cuentas.id, cuentaId)).run();
     recalcularCuenta(tx, cuentaId);
-    // Hasta 10 formas de pago: entran en una sola consulta.
-    if (formas.length) {
-      tx.insert(pagos).values(formas.map((p) => ({
-        cuentaId, turnoId, forma: p.forma, montoCentavos: p.monto, recibidoCentavos: p.forma === 'efectivo' ? (p.recibido ?? null) : null, usuarioId: mozoId,
-      }))).run();
-    }
+    insertarPagos(tx, { cuentaId, turnoId, usuarioId: mozoId }, formas);
     aprender(tx, mozoId, cuenta.postoId);
-    return { postoId: cuenta.postoId, repetido: false };
+    return { repetido: false, cobrada: null };
   });
 }
 
@@ -95,6 +92,7 @@ export function moverCuenta(db: Base, origen: number, destino: number) {
     const cuentaA = abierta(a.id);
     if (cuentaA) {
       tx.update(pedidos).set({ cuentaId: cuentaA }).where(eq(pedidos.cuentaId, cuentaDe)).run();
+      tx.update(correccionesCobro).set({ cuentaId: cuentaA }).where(eq(correccionesCobro.cuentaId, cuentaDe)).run();
       tx.delete(cuentas).where(eq(cuentas.id, cuentaDe)).run();
       recalcularCuenta(tx, cuentaA);
     } else {

@@ -3,9 +3,12 @@ import { exigirRol } from '../auth/rutas.ts';
 import { cuerpo, type App, type Bar } from '../contexto.ts';
 import { idDe } from '../pedidos/rutas.ts';
 import { abrirCaja, cerrarCaja, estadoCaja, retirar, turnosCerrados } from './caja.ts';
+import { esquemaPagos } from '../cuentas/pagos.ts';
+import { cambiarForma, cobrosDelTurno, detalleCobro, reabrirCuenta } from './correcciones.ts';
 
 // Montos en centavos, como el resto del sistema.
 const monto = z.int().min(0).max(2_000_000_000);
+const motivo = z.string().trim().min(3, 'Escribí el motivo.').max(300);
 
 export function rutasCaja(app: App, { db, avisos }: Bar) {
   app.get('/api/caja', (c) => {
@@ -25,7 +28,7 @@ export function rutasCaja(app: App, { db, avisos }: Bar) {
   app.post('/api/caja/retiros', async (c) => {
     const datos = await cuerpo(c);
     const u = exigirRol(db, c, 'cajero', 'admin');
-    const d = z.object({ monto: monto.min(1), motivo: z.string().trim().min(3, 'Escribí el motivo.').max(300) }).parse(datos);
+    const d = z.object({ monto: monto.min(1), motivo }).parse(datos);
     retirar(db, u.id, d.monto, d.motivo);
     avisos.emitir('caja');
     return c.json({ ok: true });
@@ -38,6 +41,36 @@ export function rutasCaja(app: App, { db, avisos }: Bar) {
     const id = cerrarCaja(db, u.id, d.contado, d.nota);
     avisos.emitir('caja');
     return c.json(turnosCerrados(db, { id })[0]);
+  });
+
+  // ---- Corregir un cobro: cajero o encargado, solo mientras siga abierta la caja en que se cobro
+  app.get('/api/caja/cobros', (c) => {
+    exigirRol(db, c, 'cajero', 'admin');
+    return c.json(cobrosDelTurno(db));
+  });
+
+  app.get('/api/caja/cobros/:id', (c) => {
+    exigirRol(db, c, 'cajero', 'admin');
+    return c.json(detalleCobro(db, idDe(c.req.param('id'))));
+  });
+
+  app.post('/api/caja/cobros/:id/forma', async (c) => {
+    const datos = await cuerpo(c);
+    const u = exigirRol(db, c, 'cajero', 'admin');
+    const d = z.object({ pagos: esquemaPagos, motivo }).parse(datos);
+    cambiarForma(db, idDe(c.req.param('id')), u.id, d.pagos, d.motivo);
+    avisos.emitir('caja');
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/caja/cobros/:id/reabrir', async (c) => {
+    const datos = await cuerpo(c);
+    const u = exigirRol(db, c, 'cajero', 'admin');
+    const d = z.object({ motivo }).parse(datos);
+    reabrirCuenta(db, idDe(c.req.param('id')), u.id, d.motivo);
+    avisos.emitir('caja');
+    avisos.emitir('tickets');
+    return c.json({ ok: true });
   });
 
   app.get('/api/caja/turnos', (c) => {

@@ -1,23 +1,23 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, enviar, FORMAS_PAGO, horaCorta, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
+import { api, enviar, FORMAS_PAGO, horaCorta, nombrePosto, useAvisos, useDinero, type FormaPago } from '../compartido/api.ts';
 import { Atencion, useCuentas, useTickets, type Cobrando, type Vista } from '../compartido/Atencion.tsx';
+import { aCentavos, soloNumeros } from '../compartido/Pago.tsx';
 import { Aviso, Encabezado, Modal, useYo } from '../compartido/ui.tsx';
+import { Correcciones, CorregirCobro, type Correccion } from './Corregir.tsx';
 
 type Retiro = { id: number; monto: number; motivo: string; creadoEn: string; por: string };
 type PorForma = { forma: FormaPago; cuentas: number; monto: number };
 type Abierta = {
   id: number; abiertoEn: string; abiertoPor: string; fondo: number; cuentas: number;
-  totalRetiros: number; retiros: Retiro[]; otrasFormas: PorForma[];
+  totalRetiros: number; retiros: Retiro[]; correcciones: Correccion[]; otrasFormas: PorForma[];
 };
 type Turno = {
   id: number; abiertoEn: string; cerradoEn: string; abiertoPor: string; cerradoPor: string; nota: string;
   fondo: number; efectivoCobrado: number; totalRetiros: number; esperado: number; contado: number; diferencia: number;
-  totalCobrado: number; porForma: PorForma[]; retiros: Retiro[];
+  totalCobrado: number; porForma: PorForma[]; retiros: Retiro[]; correcciones: Correccion[];
 };
 
-const aCentavos = (gs: string) => Math.round(Number(gs.replace(/\D/g, '') || 0) * 100);
-const soloNumeros = (v: string) => v.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
 const fechaHora = (iso: string) => `${new Date(iso).toLocaleDateString('es-PY')} ${horaCorta(iso)}`;
 
 /** El cajero atiende y cobra los Postos ademas de manejar la caja; el admin solo ve la caja. */
@@ -125,6 +125,11 @@ function Abierta({ a, cerrada }: { a: Abierta; cerrada: (t: Turno) => void }) {
   const [contado, setContado] = useState('');
   const [nota, setNota] = useState('');
   const [confirmar, setConfirmar] = useState(false);
+  const [corregir, setCorregir] = useState(false);
+  const cuentas = useCuentas();
+  const sinCobrar = (cuentas.data ?? []).filter((c) => c.total > 0 || c.pendientes > 0);
+  // Antes de confirmar se vuelve a pedir la lista: el aviso tiene que ser el del momento.
+  const revisar = useMutation({ mutationFn: () => cuentas.refetch({ throwOnError: true }), onSuccess: () => setConfirmar(true) });
   const retiro = useMutation({
     mutationFn: () => enviar('/caja/retiros', { monto: aCentavos(monto), motivo }),
     onSuccess: () => { setMonto(''); setMotivo(''); },
@@ -152,6 +157,9 @@ function Abierta({ a, cerrada }: { a: Abierta; cerrada: (t: Turno) => void }) {
           </>
         )}
         <p className="tenue">El efectivo se muestra al cerrar, después de contarlo.</p>
+        <Correcciones lista={a.correcciones} />
+        <button className="suave" onClick={() => setCorregir(true)}>Corregir un cobro…</button>
+        {corregir && <CorregirCobro cerrar={() => setCorregir(false)} />}
       </section>
 
       <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); retiro.mutate(); }}>
@@ -166,15 +174,26 @@ function Abierta({ a, cerrada }: { a: Abierta; cerrada: (t: Turno) => void }) {
         <button className="suave" disabled={retiro.isPending || !aCentavos(monto)}>Registrar retiro</button>
       </form>
 
-      <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); if (confirmar) cerrar.mutate(); else setConfirmar(true); }}>
+      <form className="tarjeta" onSubmit={(e) => { e.preventDefault(); if (confirmar) cerrar.mutate(); else revisar.mutate(); }}>
         <b>Cerrar caja</b>
         <p className="tenue">Contá todo el efectivo de la caja (incluido el fondo) y anotá el total.</p>
         <label>Efectivo contado (Gs.)<input inputMode="numeric" required value={contado}
           onChange={(e) => { setContado(soloNumeros(e.target.value)); setConfirmar(false); }} /></label>
         <label>Nota (opcional)<input maxLength={300} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
-        <Aviso error={cerrar.error} />
-        <button className={confirmar ? 'grande peligro' : 'grande'} disabled={cerrar.isPending || contado === ''}>
-          {confirmar ? `Confirmar cierre con ${dinero(aCentavos(contado))}` : 'Cerrar caja'}
+        {confirmar && sinCobrar.length > 0 && (
+          <div className="aviso" role="alert">
+            <b>{sinCobrar.length === 1 ? 'Queda 1 cuenta sin cobrar' : `Quedan ${sinCobrar.length} cuentas sin cobrar`}: {dinero(sinCobrar.reduce((s, c) => s + c.total, 0))}</b>
+            {sinCobrar.map((c) => (
+              <div className="linea" key={c.id}>
+                <span>{nombrePosto(c.posto)}{c.pendientes > 0 && ` (${c.pendientes} sin entregar)`}</span><span>{dinero(c.total)}</span>
+              </div>
+            ))}
+            <p>Si cerrás igual, no se pierden: se cobran cuando se vuelva a abrir la caja.</p>
+          </div>
+        )}
+        <Aviso error={revisar.error ?? cerrar.error} />
+        <button className={confirmar ? 'grande peligro' : 'grande'} disabled={revisar.isPending || cerrar.isPending || contado === ''}>
+          {confirmar ? `${sinCobrar.length ? 'Cerrar igual' : 'Confirmar cierre'} con ${dinero(aCentavos(contado))}` : 'Cerrar caja'}
         </button>
       </form>
     </>
@@ -203,6 +222,7 @@ function Arqueo({ t }: { t: Turno }) {
       {t.retiros.map((r) => (
         <div className="linea" key={r.id}><span>{horaCorta(r.creadoEn)} · {r.motivo} <span className="tenue">({r.por})</span></span><span>{dinero(r.monto)}</span></div>
       ))}
+      <Correcciones lista={t.correcciones} />
     </section>
   );
 }

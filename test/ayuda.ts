@@ -26,7 +26,7 @@ export async function enBar<T>(fn: (db: Base, bar: BarDO) => T): Promise<Awaited
 
 let hash: string | undefined;
 const TABLAS = [
-  'anulaciones', 'movimientos_stock', 'pedido_items', 'pagos', 'retiros_caja', 'llamados', 'pedidos', 'cuentas', 'turnos_caja',
+  'correcciones_cobro', 'anulaciones', 'movimientos_stock', 'pedido_items', 'pagos', 'retiros_caja', 'llamados', 'pedidos', 'cuentas', 'turnos_caja',
   'mozo_postos', 'sesiones_cliente', 'sesiones', 'intentos', 'recetas', 'productos', 'insumos', 'categorias', 'postos', 'usuarios',
   'configuracion', 'datos_fiscales',
 ];

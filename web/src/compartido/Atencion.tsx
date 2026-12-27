@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, duracion, enviar, FORMAS_PAGO, type FormaPago, nombrePosto, semaforo, useAhora, useConfig, useDinero, type Cuenta, type Ticket } from './api.ts';
+import { api, duracion, enviar, horaCorta, nombrePosto, semaforo, useAhora, useConfig, useDinero, type Cuenta, type Ticket } from './api.ts';
+import { FormasDePago, usePagos } from './Pago.tsx';
 import { Anular, Aviso, DetallePedido, Modal, MoverCuenta } from './ui.tsx';
 
 export type Resumen = { id: number; posto: number; total: number; pendientes: number };
@@ -106,35 +107,43 @@ export function Atencion({ vista, esMozo, cobro, setCobro, medio }: {
   );
 }
 
-type Linea = { forma: FormaPago; monto: string; recibido: string };
-const aCentavos = (gs: string) => Math.round(Number(gs.replace(/\D/g, '') || 0) * 100);
-const soloNumeros = (v: string) => v.replace(/\D/g, '').replace(/^0+(?=\d)/, '').slice(0, 10);
+type Cobrada = { por: string | null; en: string };
 
-/**
- * Cobro con forma de pago. Una sola forma cubre el total; al dividir, la ultima linea es siempre lo que falta,
- * asi la suma da exacto. En efectivo se puede anotar lo recibido y se muestra el vuelto.
- */
+/** Cobro de la cuenta de un Posto. Si mientras tanto la cobro otro, lo avisa en vez de cerrarse: la plata no se recibe dos veces. */
 function Cobro({ posto, pedidoId, esMozo, cerrar }: Cobrando & { esMozo: boolean; cerrar: () => void }) {
   const dinero = useDinero();
   const qc = useQueryClient();
   const { data, error } = useQuery({ queryKey: ['cuenta', posto], queryFn: () => api<{ cuenta: Cuenta | null }>(`/postos/${posto}/cuenta`), gcTime: 0 });
-  const [lineas, setLineas] = useState<Linea[]>([{ forma: 'efectivo', monto: '', recibido: '' }]);
-  const c = data?.cuenta;
-  const total = c?.total ?? 0;
-  // Montos en centavos; la ultima linea se calcula.
-  const montos = lineas.map((l, i) => (i < lineas.length - 1 ? aCentavos(l.monto) : total - lineas.slice(0, -1).reduce((s, x) => s + aCentavos(x.monto), 0)));
-  const valido = total === 0 || (montos.every((m) => m > 0) && lineas.every((l, i) => l.forma !== 'efectivo' || !l.recibido || aCentavos(l.recibido) >= montos[i]!));
-  const poner = (i: number, cambio: Partial<Linea>) => setLineas(lineas.map((l, k) => (k === i ? { ...l, ...cambio } : l)));
+  // La cuenta con que se abrio esta ventana: si despues desaparece, es que otro la cobro o la movio.
+  const [primera, setPrimera] = useState<Cuenta | null>(null);
+  if (data?.cuenta && !primera) setPrimera(data.cuenta);
+  const cambio = !!data && !!primera && data.cuenta?.id !== primera.id;
+  const c = cambio ? null : data?.cuenta;
+  const pago = usePagos(c?.total ?? 0);
   const cobrar = useMutation({
-    mutationFn: (cu: Cuenta) => enviar(pedidoId ? `/pedidos/${pedidoId}/cobrar` : `/cuentas/${cu.id}/cobrar`, {
-      totalEsperado: cu.total,
-      pagos: cu.total === 0 ? [] : lineas.map((l, i) => ({
-        forma: l.forma, monto: montos[i]!, ...(l.forma === 'efectivo' && l.recibido ? { recibido: aCentavos(l.recibido) } : {}),
-      })),
-    }),
-    onSuccess: cerrar,
+    mutationFn: (cu: Cuenta) => enviar<{ repetido: boolean; cobrada: Cobrada | null }>(
+      pedidoId ? `/pedidos/${pedidoId}/cobrar` : `/cuentas/${cu.id}/cobrar`, { totalEsperado: cu.total, pagos: pago.pagos }),
+    onSuccess: (r) => { if (!r.repetido) cerrar(); },
     onSettled: () => qc.invalidateQueries(),
   });
+  const ya = useQuery({
+    queryKey: ['cobro', primera?.id], queryFn: () => api<Cobrada | null>(`/cuentas/${primera!.id}/cobro`),
+    enabled: cambio && !cobrar.isPending, gcTime: 0,
+  });
+  const cobrada = cobrar.data?.cobrada ?? ya.data;
+  if (cobrada || (cambio && !cobrar.isPending)) {
+    return (
+      <Modal titulo={`Cuenta · ${nombrePosto(posto)}`} cerrar={cerrar}>
+        <Aviso error={ya.error} />
+        {cobrada && (
+          <p className="aviso" role="alert">
+            <b>Esta cuenta ya está cobrada.</b> La cobró {cobrada.por} a las {horaCorta(cobrada.en)}. No vuelvas a recibir la plata.
+          </p>
+        )}
+        {!cobrada && ya.data === null && <p className="aviso" role="alert">Esta cuenta se movió a otro Posto. Buscala en «Cuentas».</p>}
+      </Modal>
+    );
+  }
   const otros = c?.pedidos.filter((p) => p.estado === 'pendiente' && p.id !== pedidoId) ?? [];
   return (
     <Modal titulo={`Cuenta · ${nombrePosto(posto)}`} cerrar={cerrar}>
@@ -146,43 +155,10 @@ function Cobro({ posto, pedidoId, esMozo, cerrar }: Cobrando & { esMozo: boolean
           {esMozo && <MoverCuenta posto={posto} listo={cerrar} />}
           {otros.length > 0 && <p className="aviso">Para cobrar, primero marcá como atendidos: {otros.map((p) => `#${p.id}`).join(', ')}.</p>}
           {otros.length === 0 && c.total > 0 && (
-            <div className="tarjeta">
-              {lineas.map((l, i) => {
-                const ultima = i === lineas.length - 1;
-                const vuelto = l.forma === 'efectivo' && l.recibido ? aCentavos(l.recibido) - montos[i]! : null;
-                return (
-                  <div className="pago" key={i}>
-                    <div className="formas" role="radiogroup" aria-label={`Forma de pago ${i + 1}`}>
-                      {(Object.keys(FORMAS_PAGO) as FormaPago[]).map((f) => (
-                        <button key={f} type="button" role="radio" aria-checked={l.forma === f} className={l.forma === f ? '' : 'suave'}
-                          onClick={() => poner(i, { forma: f, recibido: f === 'efectivo' ? l.recibido : '' })}>{FORMAS_PAGO[f]}</button>
-                      ))}
-                    </div>
-                    <div className="fila renglon">
-                      {lineas.length > 1 && !ultima
-                        ? <label className="llenar">Monto (Gs.)<input inputMode="numeric" value={l.monto} onChange={(e) => poner(i, { monto: soloNumeros(e.target.value) })} /></label>
-                        : <span className="llenar">{lineas.length > 1 ? 'Resto' : 'Monto'}: <b>{dinero(montos[i]!)}</b></span>}
-                      {lineas.length > 1 && <button type="button" className="suave chico" onClick={() => setLineas(lineas.filter((_, k) => k !== i))}>Quitar</button>}
-                    </div>
-                    {l.forma === 'efectivo' && (
-                      <div className="fila renglon">
-                        <label className="llenar">Recibido (Gs., opcional)<input inputMode="numeric" value={l.recibido} onChange={(e) => poner(i, { recibido: soloNumeros(e.target.value) })} /></label>
-                        {vuelto !== null && <b className={vuelto < 0 ? 'rojo-texto' : ''}>{vuelto < 0 ? `Faltan ${dinero(-vuelto)}` : `Vuelto ${dinero(vuelto)}`}</b>}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              {lineas.length < 4 && (
-                <button type="button" className="suave chico" onClick={() => setLineas([...lineas, { forma: 'debito', monto: '', recibido: '' }])}>
-                  + Pagar con otra forma más
-                </button>
-              )}
-              {montos.some((m) => m <= 0) && <p className="aviso">Los montos superan el total: revisalos.</p>}
-            </div>
+            <FormasDePago {...pago} />
           )}
           {otros.length === 0 && (
-            <button className="grande cobrar" disabled={cobrar.isPending || !valido} onClick={() => cobrar.mutate(c)}>
+            <button className="grande cobrar" disabled={cobrar.isPending || !pago.valido} onClick={() => cobrar.mutate(c)}>
               {pedidoId ? 'Atendido y Cobrado' : 'Cobrado'} · {dinero(c.total)}
             </button>
           )}

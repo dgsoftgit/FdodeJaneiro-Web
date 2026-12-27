@@ -1,6 +1,6 @@
 import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Base, BaseOTx, Tx } from '../db/conexion.ts';
-import { pagos, retirosCaja, turnosCaja, usuarios } from '../db/schema.ts';
+import { correccionesCobro, cuentas, pagos, postos, retirosCaja, turnosCaja, usuarios } from '../db/schema.ts';
 import { ErrorNegocio } from '../errores.ts';
 
 export const errorCajaCerrada = () =>
@@ -21,9 +21,14 @@ function totales(db: BaseOTx, turnoId: number, fondo: number) {
   const retiros = db.select({
     id: retirosCaja.id, monto: retirosCaja.montoCentavos, motivo: retirosCaja.motivo, creadoEn: retirosCaja.creadoEn, por: usuarios.nombre,
   }).from(retirosCaja).innerJoin(usuarios, eq(usuarios.id, retirosCaja.usuarioId)).where(eq(retirosCaja.turnoId, turnoId)).orderBy(retirosCaja.id).all();
+  const correcciones = db.select({
+    id: correccionesCobro.id, tipo: correccionesCobro.tipo, posto: postos.numero, antes: correccionesCobro.antes, despues: correccionesCobro.despues,
+    motivo: correccionesCobro.motivo, creadoEn: correccionesCobro.creadoEn, por: usuarios.nombre,
+  }).from(correccionesCobro).innerJoin(cuentas, eq(cuentas.id, correccionesCobro.cuentaId)).innerJoin(postos, eq(postos.id, cuentas.postoId))
+    .innerJoin(usuarios, eq(usuarios.id, correccionesCobro.usuarioId)).where(eq(correccionesCobro.turnoId, turnoId)).orderBy(correccionesCobro.id).all();
   const efectivo = porForma.find((f) => f.forma === 'efectivo')?.monto ?? 0;
   const totalRetiros = retiros.reduce((s, r) => s + r.monto, 0);
-  return { porForma, retiros, efectivo, totalRetiros, esperado: fondo + efectivo - totalRetiros };
+  return { porForma, retiros, correcciones, efectivo, totalRetiros, esperado: fondo + efectivo - totalRetiros };
 }
 
 /**
@@ -36,12 +41,12 @@ export function estadoCaja(db: Base) {
   }).from(turnosCaja).innerJoin(usuarios, eq(usuarios.id, turnosCaja.abiertoPor)).where(isNull(turnosCaja.cerradoEn)).get();
   if (!t) return { abierto: null };
   const x = totales(db, t.id, t.fondo);
-  const cuentas = db.select({ n: sql<number>`count(distinct ${pagos.cuentaId})` }).from(pagos).where(eq(pagos.turnoId, t.id)).get();
+  const cobradas = db.select({ n: sql<number>`count(distinct ${pagos.cuentaId})` }).from(pagos).where(eq(pagos.turnoId, t.id)).get();
   return {
     abierto: {
-      ...t, retiros: x.retiros, totalRetiros: x.totalRetiros,
+      ...t, retiros: x.retiros, correcciones: x.correcciones, totalRetiros: x.totalRetiros,
       otrasFormas: x.porForma.filter((f) => f.forma !== 'efectivo'),
-      cuentas: Number(cuentas?.n ?? 0),
+      cuentas: Number(cobradas?.n ?? 0),
     },
   };
 }
@@ -87,7 +92,7 @@ export function turnosCerrados(db: Base, opciones: { id?: number; limite?: numbe
     const x = totales(db, f.id, f.fondo);
     return {
       ...f, esperado: f.esperado!, contado: f.contado!, diferencia: f.contado! - f.esperado!,
-      efectivoCobrado: x.efectivo, totalRetiros: x.totalRetiros, porForma: x.porForma, retiros: x.retiros,
+      efectivoCobrado: x.efectivo, totalRetiros: x.totalRetiros, porForma: x.porForma, retiros: x.retiros, correcciones: x.correcciones,
       totalCobrado: x.porForma.reduce((s, p) => s + p.monto, 0),
     };
   });

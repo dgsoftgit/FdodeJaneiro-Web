@@ -126,6 +126,20 @@ export const pagos = sqliteTable('pagos', {
   check('pagos_recibido', sql`${t.recibidoCentavos} is null or (${t.forma} = 'efectivo' and ${t.recibidoCentavos} >= ${t.montoCentavos})`),
 ]);
 
+/** Registro de cada correccion de un cobro (cambio de forma de pago o cuenta reabierta): quien, por que y como estaba. */
+export const correccionesCobro = sqliteTable('correcciones_cobro', {
+  id: id(),
+  cuentaId: integer('cuenta_id').notNull().references(() => cuentas.id),
+  turnoId: integer('turno_id').notNull().references(() => turnosCaja.id),
+  tipo: text({ enum: ['forma', 'reabrir'] }).notNull(),
+  /** Pagos antes y despues de corregir. Al reabrir, `despues` queda vacio. */
+  antes: text({ mode: 'json' }).$type<{ forma: (typeof FORMAS_PAGO)[number]; monto: number }[]>().notNull(),
+  despues: text({ mode: 'json' }).$type<{ forma: (typeof FORMAS_PAGO)[number]; monto: number }[]>().notNull(),
+  motivo: text().notNull(),
+  usuarioId: integer('usuario_id').notNull().references(() => usuarios.id),
+  creadoEn: fecha('creado_en').notNull().$defaultFn(ahora),
+}, (t) => [index('correcciones_turno').on(t.turnoId), index('correcciones_cuenta').on(t.cuentaId)]);
+
 /** Sin uso: historial de llamados al mozo desde el celular, de cuando se pedia por QR. */
 export const llamados = sqliteTable('llamados', {
   id: id(),
